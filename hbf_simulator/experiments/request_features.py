@@ -2,45 +2,22 @@
 
 import numpy as np
 
-from .trace_reader import (
-    ARRIVAL_ORDER_PREFIX,
-    ARRIVAL_ORDER_TO_INPUT_ROWS,
-    MODEL,
-    loads,
-    trace_array_paths,
-)
+from .trace_reader import ARRIVAL_ORDER_PREFIX, ARRIVAL_ORDER_USER_NUMBERS, trace_array_paths
 
 
-def build_request_features(trace_path, prepared_directory, features_path):
+def build_request_features(prepared_directory, features_path):
     """Compute each request’s features before updating its session history."""
-    # Store the user ID from the trace as a number. The same ID gets the same
-    # number throughout this trace. Save one number per kept request in file order.
-    user_number_by_id = {}
-    user_numbers_in_input_order = []
-    with trace_path.open("rb") as trace_file:
-        for line in trace_file:
-            request_fields = loads(line)
-            if request_fields.get("model_id") == MODEL:
-                user_id = request_fields["user_id"]
-                if not isinstance(user_id, str) or not user_id:
-                    raise ValueError("Invalid user ID")
-                if user_id not in user_number_by_id:
-                    user_number_by_id[user_id] = len(user_number_by_id)
-                user_numbers_in_input_order.append(user_number_by_id[user_id])
-
-    # Each entry gives the original row of a sorted request. For example,
-    # [2, 0, 1] means take the user numbers from rows 2, 0, and 1 in that order.
-    input_row_for_each_arrival = np.fromfile(
-        prepared_directory / ARRIVAL_ORDER_TO_INPUT_ROWS, "<i8"
+    # The trace reader already saved the user, session, and time in arrival order.
+    user_numbers_in_arrival_order = np.fromfile(
+        prepared_directory / ARRIVAL_ORDER_USER_NUMBERS, "<i8"
     )
-    user_numbers_in_arrival_order = np.array(user_numbers_in_input_order, dtype="<i8")[
-        input_row_for_each_arrival
-    ]
     _, session_numbers_path, arrival_times_path, _ = trace_array_paths(
         prepared_directory / ARRIVAL_ORDER_PREFIX
     )
     session_codes = np.fromfile(session_numbers_path, "<i4")
     arrival_times_us = np.fromfile(arrival_times_path, "<i8")
+    if not (len(user_numbers_in_arrival_order) == len(session_codes) == len(arrival_times_us)):
+        raise ValueError("Prepared user, session, and time arrays have different lengths")
 
     # Work out what was known about each session when the request arrived.
     turn_number, session_age_seconds, previous_gap_seconds = np.empty(

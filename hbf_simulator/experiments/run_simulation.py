@@ -17,11 +17,12 @@ def load_json_file(file_path):
     return json.loads(file_path.read_text())
 
 
-def run_program(program_name, *arguments):
+def run_program(program_name, *arguments, **process_options):
     subprocess.run(
         [str(REPO_ROOT / "build" / program_name), *map(str, arguments)],
         check=True,
         stdout=subprocess.DEVNULL,
+        **process_options,
     )
 
 
@@ -39,6 +40,7 @@ def run_cache_simulation(
     end_us,
     hbm_only_prefix_path,
     output_directory,
+    **process_options,
 ):
     """Run one seed with its saved predictions and read the simulator’s counters."""
     # Keep the argument order expected by parse_simulation_settings in C++.
@@ -65,6 +67,7 @@ def run_cache_simulation(
         "--shadow",
         "shadow-linear",
         hbm_only_prefix_path,
+        **process_options,
     )
 
     return load_json_file(output_directory / "metrics.json")["evaluation"]

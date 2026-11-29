@@ -1,6 +1,6 @@
 """Check the recorded simulator policy on deterministic synthetic traces.
 
-Golden hashes come from the simulator before the readability refactor.
+Golden hashes come from the reference simulator with the direct reuse score.
 Each case checks every saved output, including decisions, cache order and writes.
 These small cases check behavior preservation; they do not reproduce the lab trace.
 """
@@ -237,7 +237,7 @@ def main():
     parser.add_argument(
         "--record-original",
         action="store_true",
-        help="Record expected hashes using the saved pre-refactor executable",
+        help="Record expected hashes using an independent reference executable",
     )
     args = parser.parse_args()
     results = {case["name"]: run_case(args.binary.resolve(), case) for case in CASES}
@@ -251,7 +251,7 @@ def main():
         assert CASES == expected["cases"], "Case definitions changed"
         for name, actual in results.items():
             assert actual == expected["results"][name], f"Output mismatch: {name}"
-        print("PASS:", len(CASES), "cases match all original output files")
+        print("PASS:", len(CASES), "cases match all reference output files")
 
 
 if __name__ == "__main__":

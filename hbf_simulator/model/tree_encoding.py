@@ -1,49 +1,24 @@
-"""Encode tree inputs using categories seen during training."""
+# Prepare the four request features for LightGBM. Give each user seen during
+# training a numeric code and use the same code when predicting. Unseen users
+# get -1. Missing values, like the previous-request gap on a first turn,
+# are marked as missing.
 
 import numpy as np
 
 
-# Collect user IDs seen during fitting; their positions become category codes.
-# Numeric columns do not need a category list. Save this mapping with the model.
-def build_category_values(feature_table, categorical_columns):
-    """Save the user categories seen in this fit"""
-    return [
-        (
-            np.unique(
-                feature_table[
-                    np.isfinite(feature_table[:, column_index])
-                    & (feature_table[:, column_index] >= 0),
-                    column_index,
-                ]
-            )
-            if column_index in categorical_columns
-            else None
-        )
-        for column_index in range(feature_table.shape[1])
-    ]
+def users_seen_in_training(user_ids):
+    """Return sorted user IDs so their positions serve as category codes."""
+    return np.unique(user_ids[np.isfinite(user_ids) & (user_ids >= 0)])
 
 
-def encode_tree_features(feature_table, categories_by_column):
-    """Map known categories to training IDs and give unseen categories the code -1."""
-    # Keep numeric inputs; mark invalid values as missing.
-    encoded_features = np.where(
-        np.isfinite(feature_table) & (feature_table >= 0), feature_table, np.nan
-    )
-    # Replace categorical values with their saved codes; unseen users receive -1.
-    for column_index, training_categories in enumerate(categories_by_column):
-        if training_categories is None:
-            continue
-        encoded_features[:, column_index] = -1
-        if len(training_categories):
-            category_positions = np.searchsorted(
-                training_categories, feature_table[:, column_index]
-            )
-            known_category_mask = category_positions < len(training_categories)
-            known_category_mask &= (
-                training_categories[np.minimum(category_positions, len(training_categories) - 1)]
-                == feature_table[:, column_index]
-            )
-            encoded_features[known_category_mask, column_index] = category_positions[
-                known_category_mask
-            ]
+def encode_tree_features(features, user_column, known_users):
+    """Keep numeric inputs and use the fitted model's codes for user IDs."""
+    encoded_features = np.where(np.isfinite(features) & (features >= 0), features, np.nan)
+    encoded_features[:, user_column] = -1
+    if len(known_users):
+        user_ids = features[:, user_column]
+        user_codes = np.searchsorted(known_users, user_ids)
+        valid_rows = np.flatnonzero(user_codes < len(known_users))
+        known_rows = valid_rows[known_users[user_codes[valid_rows]] == user_ids[valid_rows]]
+        encoded_features[known_rows, user_column] = user_codes[known_rows]
     return encoded_features

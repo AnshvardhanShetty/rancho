@@ -72,6 +72,10 @@ The demo processes 1,200 requests across eight conversations. It prints cache-hi
 
 For a three-request walkthrough, run `make demo`. [Example code](hbf_simulator/examples/README.md) · [Run with vLLM on a GPU](hbf_serving/README.md#run-the-demo).
 
+## AlphaEvolve example
+
+We also tried the search loop from AI-Propeller on RANCHO. AlphaEvolve proposes changes to the flash write rule, a local script tries different settings, and the simulator measures cache hits under the same write limit. The [AlphaEvolve example](hbf_simulator/alphaevolve/README.md) shows the loop on synthetic requests and runs the local checks on a CPU.
+
 ## Read the code
 
 | Folder | What it contains |

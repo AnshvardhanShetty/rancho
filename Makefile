@@ -2,7 +2,7 @@
 PYTHON ?= python3
 .PHONY: demo demo-serving test-demo test-simulator
 
-build/rancho: hbf_simulator/write_controller.hpp
+build/rancho: hbf_simulator/write_controller.hpp hbf_simulator/policy_connection.hpp hbf_simulator/alphaevolve/policy_api.hpp
 build/rancho build/hbm_only_readable_prefix: hbf_simulator/simulation_io.hpp
 build/%: hbf_simulator/%.cpp hbf_simulator/cache.hpp
 	@mkdir -p build
@@ -19,3 +19,7 @@ test-demo: build/rancho build/hbm_only_readable_prefix
 
 test-simulator: build/rancho build/hbm_only_readable_prefix
 	$(PYTHON) hbf_simulator/tests/simulator_regression.py
+
+.PHONY: test-alphaevolve
+test-alphaevolve: build/rancho build/hbm_only_readable_prefix
+	$(PYTHON) -m hbf_simulator.alphaevolve.evaluate --check

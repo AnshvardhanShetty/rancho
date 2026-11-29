@@ -33,7 +33,7 @@ from hbf_simulator.experiments.run_simulation import run_cache_simulation, run_p
 from hbf_simulator.experiments.synthetic_training import (
     SyntheticTrainingData,
     predict_hourly_reuse_for_offer_replay,
-    fit_synthetic_reuse_model,
+    SYNTHETIC_TREE_COUNT,
     model_training,
 )
 
@@ -185,17 +185,19 @@ def fit_suffix_reuse_predictor(setup, data, folder, hbm_pages, hbf_pages):
         names,
         offered=offers,
     )
-    model, record = fit_synthetic_reuse_model(final, SYNTHETIC_TRAINING_CUTOFF_US, settings)
+    model, training_count = model_training.fit_reuse_model(
+        final, SYNTHETIC_TRAINING_CUTOFF_US, settings, SYNTHETIC_TREE_COUNT
+    )
     scores = [0.0] * training_request_count + model_training.predict_reuse(
         model, data["features"][training_request_count:]
     ).tolist()
     write_array(folder / "predictions", "d", scores)
-    _, labels = final.get_training_rows_and_reuse(SYNTHETIC_TRAINING_CUTOFF_US)
+    _, labels = final.training_examples(SYNTHETIC_TRAINING_CUTOFF_US)
     return dict(
-        training_examples=len(labels),
+        training_examples=training_count,
         unique_labels=len(np.unique(labels)),
-        model_kind=model["kind"],
-        tree_count=record["tree_count"],
+        model_kind="expanded_tree" if "trees" in model else "global",
+        tree_count=model["trees"].booster_.num_trees() if "trees" in model else 0,
     )
 
 

@@ -15,6 +15,7 @@ from hbf_simulator.experiments.run_simulation import (
     run_cache_simulation,
     run_program,
 )
+from hbf_simulator.experiments.synthetic_training import SYNTHETIC_TREE_COUNT
 from hbf_simulator.experiments.trace_reader import ARRIVAL_ORDER_PREFIX, prepare_trace
 from hbf_simulator.model import model_training
 
@@ -63,7 +64,7 @@ def prepare_example():
     train_rows = np.array(offered)
     arrival_times_us = np.array([request["time"] for request in requests])
 
-    def get_training_rows_and_reuse(cutoff_us):
+    def training_examples(cutoff_us):
         # Second requests arrive exactly one microsecond after the first.
         keep = arrival_times_us[train_rows] < cutoff_us
         selected_rows = train_rows[keep]
@@ -73,15 +74,14 @@ def prepare_example():
         return selected_rows, observed_reads
 
     data = SimpleNamespace(
-        get_training_rows_and_reuse=get_training_rows_and_reuse,
+        training_examples=training_examples,
         arrival_times_us=arrival_times_us,
-        feature_table=lambda prediction_rows, names: feature_table[prediction_rows],
-        categorical_columns=lambda names: [0],
+        features_for=lambda request_rows: feature_table[request_rows],
+        user_column=0,
     )
-    model, _ = model_training.fit_tree_model(
-        data, split, load_json_file(REPO_ROOT / "hbf_simulator/model/model_settings.json")
-    )
-    if model["kind"] != "expanded_tree":
+    settings = load_json_file(REPO_ROOT / "hbf_simulator/model/model_settings.json")
+    model, _ = model_training.fit_reuse_model(data, split, settings, SYNTHETIC_TREE_COUNT)
+    if "trees" not in model:
         raise RuntimeError("Expected a fitted tree in the demo")
     prediction_rows = np.arange(len(history), len(requests))
     scores = [0.0] * len(history) + model_training.predict_reuse(
@@ -116,7 +116,7 @@ def run_demo():
 
         # Check that reading the trace produces the features we trained on.
         prepare_trace(trace_path, prepared_directory)
-        build_request_features(trace_path, prepared_directory, work / "request_features.npz")
+        build_request_features(prepared_directory, work / "request_features.npz")
         feature_names = load_json_file(REPO_ROOT / "hbf_simulator/model/model_settings.json")[
             "features"
         ]

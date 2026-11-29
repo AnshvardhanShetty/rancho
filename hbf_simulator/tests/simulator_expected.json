@@ -1,9 +1,4 @@
 {
-  "baseline": {
-    "description": "Original simulator before the readability refactor",
-    "commit": "0833ddacfcae4e288bf3e472d876a81d517ec13d",
-    "source_sha256": "f29469dff523e552eea71061759c630ed9ea104490319ce8eb3dbb0b78208dcd"
-  },
   "cases": [
     {
       "name": "mixed_seed17",
@@ -102,16 +97,16 @@
   "results": {
     "mixed_seed17": {
       "outputs": {
-        "decisions.bin": "54cc3aebe731ef5755249966fd42d1bbcbcaee436b8263f93c560302b8975673",
-        "diagnostic.json": "ef2b6cac18e91e094fb87c388c33cb5675b085a9ebd3fed2959eefdb8debc3f7",
-        "effective_mask.u8": "c100e4f3f9672023a9b61075cb9ae5e85127a898f5857dba07ce2e4311ca62af",
-        "final.hbf.i32": "64889945d1b161210777773548e328d9e5e916ce6005f31327bc3c4de16c74a0",
+        "decisions.bin": "fdcf3d99ce9b03dd431d7dd0e3b5bba3910447e11a01079c0a6764df980e5e72",
+        "diagnostic.json": "a2be0385344d6862f32d317ebd8c7ae9897f43dcc9707bbbfaf0a4f34678a3a2",
+        "effective_mask.u8": "4c9b0308c0e1886eb1d71f13f52e34b8799f0c6565ffad360f50784198efa209",
+        "final.hbf.i32": "df7eeeffe37847f48a5cc2e3f311c0b2394b3a0c2ca0b45669276c119fb5105b",
         "final.hbm.i32": "0f5c90f4c20304e859a2167bf3e157bdcfdda3b3a6eb4901e34167b8a4cabfe5",
-        "final.json": "ba185a912eb88b638df97b520a0ecd3f56c164d52775af40ea8847e950057a1f",
-        "final_history.bin": "bb1c46039df35978cb6a777ac1fcfc90ba1ff6468521260d17912a0970829219",
-        "metrics.json": "6c47e54f3b1518daaf77e62a82cddb3942878e21193f1c194a7688fb9829fea6",
-        "requested_mask.u8": "c100e4f3f9672023a9b61075cb9ae5e85127a898f5857dba07ce2e4311ca62af",
-        "rows.i64": "049ec0374c5944811ab6bb826d9902e59736984fa34f0be8c82cebe6ab90af53",
+        "final.json": "a77c58d12f6027a7815aebac2c64d143be1929442c1fbaf83e0780d4490dba77",
+        "final_history.bin": "ce803d1a1cb50c9db71c648507daba3892b88634ebe9e4d3900e1258441f18a7",
+        "metrics.json": "0e6e58f83fe31106037b03756239393cf4487165642b82ecc674337376ed3312",
+        "requested_mask.u8": "9db71836dab0710d0906f31ee82da1ceaeabf1bf34690a95e2b2dd382a9bde0f",
+        "rows.i64": "68409a36c1b28f18674615f6d68e58c175d3c8be491da068780800477328bcbb",
         "warm.hbf.i32": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
         "warm.hbm.i32": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
         "warm.json": "134ea42f1d048f1de5d1e4a188c45d8ea4033f84ba136d778c4226e28bed0476",
@@ -121,47 +116,47 @@
       "metrics": {
         "requests": 24000,
         "positions": 459893,
-        "fetched_prefix_positions": 71688,
-        "hbf_hits": 3786,
+        "fetched_prefix_positions": 73194,
+        "hbf_hits": 3993,
         "hbm_hits": 26,
-        "credited_hits": 3812,
+        "credited_hits": 4019,
         "eligible_first_distinct": 30141,
-        "writes": 79893,
-        "requested_admissions": 4480,
-        "admitted": 4480,
-        "budget_rejections": 0,
-        "no_offer_requests": 4089
+        "writes": 79983,
+        "requested_admissions": 6960,
+        "admitted": 4485,
+        "budget_rejections": 2475,
+        "no_offer_requests": 4144
       },
       "diagnostic": {
         "reason_counts": [
           2182,
-          3710,
+          3755,
           0,
+          2475,
           0,
-          0,
-          13628,
+          11103,
           755,
-          3725
+          3730
         ],
-        "offered_write_cost": 340279,
-        "threshold_rejected_write_cost": 260386,
-        "wallet_W": 79893,
+        "offered_write_cost": 338699,
+        "threshold_rejected_write_cost": 188817,
+        "wallet_W": 79983,
         "wallet_observations": 21818,
-        "remaining_budget": 107
+        "remaining_budget": 17
       }
     },
     "mixed_seed29": {
       "outputs": {
-        "decisions.bin": "01fff4ab9d7e5c4393e1e5423de2affe3ef1f3b02901ec1d8cf882d1bc70bd92",
-        "diagnostic.json": "9ae72d8391402fb6380d1afbf5c67862d63e879c950d3a741e3f935fbc353d3d",
-        "effective_mask.u8": "18df5a299692761d944d7e5942c2a2956c0628133140a32bf6462ee694d323d4",
-        "final.hbf.i32": "64889945d1b161210777773548e328d9e5e916ce6005f31327bc3c4de16c74a0",
+        "decisions.bin": "a07aa0b52c9a97fa5b3ad6a835e77c9064955b04e2dabdb25b9868b393bc03fe",
+        "diagnostic.json": "16ca84364912140d083dab51c4cd4d7687013e7ba1ad3bc8fac0ea7fc5ea046f",
+        "effective_mask.u8": "e48a318adde78f224c29c9cd45a2ea105b3c67b1b563111966f4f1ea646ec3be",
+        "final.hbf.i32": "df7eeeffe37847f48a5cc2e3f311c0b2394b3a0c2ca0b45669276c119fb5105b",
         "final.hbm.i32": "0f5c90f4c20304e859a2167bf3e157bdcfdda3b3a6eb4901e34167b8a4cabfe5",
-        "final.json": "e36d61400b2451171bd068457c867c315f081d4eedb2368b2676c5b779c5e9e0",
-        "final_history.bin": "651fe179b89c3d624422a903848af8fa7a436ad544a1f1f665047885d528cae8",
-        "metrics.json": "a9de2e35568728b53b7766ea900693fb4a3e82a846725837835952aa61a9ed26",
-        "requested_mask.u8": "18df5a299692761d944d7e5942c2a2956c0628133140a32bf6462ee694d323d4",
-        "rows.i64": "42c1b88ac702c862dfcf71b8ce0b1dcec3d608b4578099456c7a4b380e2d630a",
+        "final.json": "f344070a453b7cdd76ef60fc79230d110c99d754ef9d3aae7825632ef8fa3b4d",
+        "final_history.bin": "ef7fbfd49ee32eee088484fdda982e4aa70f58639e88f17e1c91e44f625eec3d",
+        "metrics.json": "1374f418e659ce36a6cc3edcdec14c4c948d1518c74297b3ca96a07fb8f3cac2",
+        "requested_mask.u8": "6ab47e0688bdd05a04404b89163f9e17869d578e3788b6b5aca30761ce4f284b",
+        "rows.i64": "45bcc4c18f02a2ebbe6d73d3738272b9cd79380e271670909ef192660a748237",
         "warm.hbf.i32": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
         "warm.hbm.i32": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
         "warm.json": "134ea42f1d048f1de5d1e4a188c45d8ea4033f84ba136d778c4226e28bed0476",
@@ -171,47 +166,47 @@
       "metrics": {
         "requests": 24000,
         "positions": 459893,
-        "fetched_prefix_positions": 71704,
-        "hbf_hits": 3786,
+        "fetched_prefix_positions": 73233,
+        "hbf_hits": 3991,
         "hbm_hits": 26,
-        "credited_hits": 3812,
+        "credited_hits": 4017,
         "eligible_first_distinct": 30141,
-        "writes": 79905,
-        "requested_admissions": 4480,
-        "admitted": 4480,
-        "budget_rejections": 0,
-        "no_offer_requests": 4090
+        "writes": 79981,
+        "requested_admissions": 6703,
+        "admitted": 4485,
+        "budget_rejections": 2218,
+        "no_offer_requests": 4147
       },
       "diagnostic": {
         "reason_counts": [
           2182,
-          3711,
+          3758,
           0,
+          2218,
           0,
-          0,
-          13627,
+          11357,
           755,
-          3725
+          3730
         ],
-        "offered_write_cost": 340248,
-        "threshold_rejected_write_cost": 260343,
-        "wallet_W": 79905,
+        "offered_write_cost": 338649,
+        "threshold_rejected_write_cost": 193612,
+        "wallet_W": 79981,
         "wallet_observations": 21818,
-        "remaining_budget": 95
+        "remaining_budget": 19
       }
     },
     "mixed_seed43": {
       "outputs": {
-        "decisions.bin": "2dd28be4e1a040ba49b3ac48eea000fef83da3ecedf3d233ba243dff9f6a64f6",
-        "diagnostic.json": "de2300db16f90dfd7d01d8a35ca91e18009644c095b223292a538da260bf7467",
-        "effective_mask.u8": "11d65ff25552c1a1cf27957588faa13ffa580208f4c4186d01818faff5a7a78d",
-        "final.hbf.i32": "64889945d1b161210777773548e328d9e5e916ce6005f31327bc3c4de16c74a0",
+        "decisions.bin": "b9a3ecb5915e04c477be936e8c4482eb3636f1830af39ea3c1d5f6735171af1f",
+        "diagnostic.json": "1b0b409c066f3b45bae700f365721d866c7c04f54b2095646f7f17b17b7ebb0e",
+        "effective_mask.u8": "98233d918729f2f02764680db7a71eb01c10306873a5ac5b9b5453ec00d6a67f",
+        "final.hbf.i32": "df7eeeffe37847f48a5cc2e3f311c0b2394b3a0c2ca0b45669276c119fb5105b",
         "final.hbm.i32": "0f5c90f4c20304e859a2167bf3e157bdcfdda3b3a6eb4901e34167b8a4cabfe5",
-        "final.json": "5a941304c7ccef23f674a5aa130195f88e28d0e69c47741a69e0234ad12c00c8",
-        "final_history.bin": "52c352f6368a4fd919e8459dbbb3e20e1375c80709e66f8caab80aaa411e56df",
-        "metrics.json": "642080a2a78461fc0fbdd5c4f93f944f7f2b2c167ccc48ec250b30b8426ca4ca",
-        "requested_mask.u8": "11d65ff25552c1a1cf27957588faa13ffa580208f4c4186d01818faff5a7a78d",
-        "rows.i64": "a97be90b6a8b0309cdaa018b9d07232559dcf1bf09c9512ac20ff52148ee0788",
+        "final.json": "82c0eab416dc9afde0ad4603d23d8b8b8b1b7a4ee5c6579e4c8fbe9206f86f6f",
+        "final_history.bin": "72614bdef4e386a120224e45fbb4483fa48ae5dc5da3c7f0314f4fc03be9fd06",
+        "metrics.json": "99424fc9f5376cb0394bfebce2abe9b5f45daa5397e9f53e9336b9bdbacbe799",
+        "requested_mask.u8": "f62cb375032dee6bf7e6ef70c653129dd6aa1bf1071e8e6e520163a1aac3ceda",
+        "rows.i64": "824e55449b68756ffe2f71680c8378f3b59bfcdaf9ae731620ccaa13adb73293",
         "warm.hbf.i32": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
         "warm.hbm.i32": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
         "warm.json": "134ea42f1d048f1de5d1e4a188c45d8ea4033f84ba136d778c4226e28bed0476",
@@ -221,47 +216,47 @@
       "metrics": {
         "requests": 24000,
         "positions": 459893,
-        "fetched_prefix_positions": 71617,
-        "hbf_hits": 3786,
+        "fetched_prefix_positions": 73161,
+        "hbf_hits": 3993,
         "hbm_hits": 26,
-        "credited_hits": 3812,
+        "credited_hits": 4019,
         "eligible_first_distinct": 30141,
-        "writes": 79906,
-        "requested_admissions": 4479,
-        "admitted": 4479,
-        "budget_rejections": 0,
-        "no_offer_requests": 4085
+        "writes": 79986,
+        "requested_admissions": 7374,
+        "admitted": 4485,
+        "budget_rejections": 2889,
+        "no_offer_requests": 4141
       },
       "diagnostic": {
         "reason_counts": [
           2182,
-          3706,
+          3752,
           0,
+          2889,
           0,
-          0,
-          13633,
+          10692,
           755,
-          3724
+          3730
         ],
-        "offered_write_cost": 340305,
-        "threshold_rejected_write_cost": 260399,
-        "wallet_W": 79906,
+        "offered_write_cost": 338691,
+        "threshold_rejected_write_cost": 182056,
+        "wallet_W": 79986,
         "wallet_observations": 21818,
-        "remaining_budget": 94
+        "remaining_budget": 14
       }
     },
     "flash_only": {
       "outputs": {
-        "decisions.bin": "34d8008758ed49821f3c89e6a20318aacf9846f43a580b9bb5d35fff7ce74bb3",
-        "diagnostic.json": "1ec7d685b2ecc61fc701bc841f0b86c61886e7603a73c5b68e6eaaef842dbcea",
-        "effective_mask.u8": "4b3a7800592a0faf8caef76d3897ca10219222538dae0066c04a594c4b2fdc1a",
-        "final.hbf.i32": "38734ab97f8e3e5408413384fd98385c2444374746fe8fa669014be15a2d81fd",
+        "decisions.bin": "e2d8f270273a26f7472bf789f654e2204e029e7abeab907626509ac89cb576fa",
+        "diagnostic.json": "6982aaaed5c449e0c2a2bf9f5fa1749b745d29f9e9932e3135f010cecba1faba",
+        "effective_mask.u8": "364a2f3556e32fe9201610820c31725032147fb4497fe5cee12cedd4ebf79a07",
+        "final.hbf.i32": "82d12d7bcce8c66d8f37a515f3e0f77b20fdc5bb1d2a777ba5ce2b1f5549cb35",
         "final.hbm.i32": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
         "final.json": "e4fcb5bca92250ecdcfb37c1302af3de8b47eb26d917bbf0bc17a5c23404e181",
-        "final_history.bin": "bb61023ba9bad59c914d5e1cf7be5cb49035313ecc9127e8cc6bf657e5ea24c3",
-        "metrics.json": "5957065ecd6379be2d70e9f87ad54bb8be3814e1f17df74bd92fe229f192b902",
-        "requested_mask.u8": "ca3c026b4f0285025a124a6167bf1fe833e5e6aa3f33daf046ae9272263db462",
-        "rows.i64": "36d7c966595d865c7e5fa593e791dfe0db58f106b840d1a00c5990f13a1a33c1",
+        "final_history.bin": "2a93c0da11ebddb11f8cc066a1e725c458690259cb839611c96133a4cf4c40ca",
+        "metrics.json": "74b0365d21ba4217b97be71c0acfbe7419a12f06d07af4728ff252597c5b5258",
+        "requested_mask.u8": "ec0872f9a4e30adb4ac48d184bef5bc4879fc53739b790c7bcd881aadb8b6380",
+        "rows.i64": "42c21be0212de231730c84918a316797b7e26e51a3b5c7d8705b35e6a85b9b6f",
         "warm.hbf.i32": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
         "warm.hbm.i32": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
         "warm.json": "134ea42f1d048f1de5d1e4a188c45d8ea4033f84ba136d778c4226e28bed0476",
@@ -271,30 +266,30 @@
       "metrics": {
         "requests": 2200,
         "positions": 42342,
-        "fetched_prefix_positions": 16216,
-        "hbf_hits": 37,
+        "fetched_prefix_positions": 15893,
+        "hbf_hits": 74,
         "hbm_hits": 0,
-        "credited_hits": 37,
+        "credited_hits": 74,
         "eligible_first_distinct": 2831,
         "writes": 15000,
-        "requested_admissions": 1205,
-        "admitted": 1055,
-        "budget_rejections": 150,
-        "no_offer_requests": 732
+        "requested_admissions": 1242,
+        "admitted": 1065,
+        "budget_rejections": 177,
+        "no_offer_requests": 715
       },
       "diagnostic": {
         "reason_counts": [
           200,
-          669,
+          653,
           0,
-          150,
+          177,
           0,
-          126,
+          105,
           615,
-          440
+          450
         ],
-        "offered_write_cost": 19835,
-        "threshold_rejected_write_cost": 2003,
+        "offered_write_cost": 20103,
+        "threshold_rejected_write_cost": 1821,
         "wallet_W": 15000,
         "wallet_observations": 2000,
         "remaining_budget": 0
@@ -303,7 +298,7 @@
     "budget_denied": {
       "outputs": {
         "debug.jsonl": "eb51afb46fd8e7abdec63cbe82ce043c41f71703a912d9ffe1c477c203f6d753",
-        "decisions.bin": "3f1421570e78685cda8d610c494ee694f47602e847bef5c279bd335ebfaae41d",
+        "decisions.bin": "a2cfc5c72c0937014530f375f94be9c47599dc3cec8618de912460e4e7b7beff",
         "diagnostic.json": "7154d03da4e912a8638265a1c8e10cc3e5a65c75f4ba95e4f5d9c7c4f00d5312",
         "effective_mask.u8": "5dd776d9d8bba4cb69f7985399230d5680744a96de8995c2a1a100daffd80ecf",
         "final.hbf.i32": "37fc77998cd1b4a59b1f906dbe1f31f53253b91a39377f600b214bfe8aab0e38",
@@ -354,7 +349,7 @@
     "zero_budget": {
       "outputs": {
         "debug.jsonl": "c8bd870a7a1d48aa170dbe0174186d8d06267eda9b7d2ba9f07a1f977421f013",
-        "decisions.bin": "e67d1374f7312c3b85767a36c56310d6427939666b02f6a0bcdd53b1e44d372c",
+        "decisions.bin": "94481fe86bd7e988345f2ad242da8efe70aa3dda334b44b8ff3f019679ce5dfc",
         "diagnostic.json": "4cc007708065e0fc3a52a9208e81471af26b264a51fd0efe1b1592caea9ebd8c",
         "effective_mask.u8": "36e85b8ca5cc07b01ad98462a7f8afd1794a65455dc33ea47adcb9f50dfe5207",
         "final.hbf.i32": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
@@ -405,7 +400,7 @@
     "duplicate_rewrites": {
       "outputs": {
         "debug.jsonl": "abf7c5c1a45b3f7a827acdbb669d8d5b7fdda6148ef10d9eb0b01b04be679b8a",
-        "decisions.bin": "9770b30192d7f41a94bd32557c7ef31726735d94c0ce480f76c68b965f58ca73",
+        "decisions.bin": "f8d7ea719a3345150abf77e4d0b2fc251a21156b969b1cbcd5bb83d8c1ed81ef",
         "diagnostic.json": "e591fbe8a63b9bdc7f3d6001a4329b21806d7771284fd2b3f812d7d4cfbfc948",
         "effective_mask.u8": "b9386b470d89311ae9783838f11bebe950ff5f72916532ed6f9561c3d3a75838",
         "final.hbf.i32": "9caad7d62953b64ffe87fbc56056d503988dc8d2187b2a077d924cfa541593f1",
