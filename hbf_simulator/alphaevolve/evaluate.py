@@ -1,9 +1,4 @@
-"""Score a flash admission rule on generated requests.
-
-The fixture fixes cache sizes, reuse predictions and a single write cap across
-policies. The first half is used for search feedback. These scores describe the
-synthetic fixture and cannot reproduce the private research evaluation.
-"""
+"""Replay one flash rule on synthetic requests."""
 
 import argparse
 from array import array
@@ -34,80 +29,51 @@ EDIT_START = "// EVOLVE-BLOCK-START"
 EDIT_END = "// EVOLVE-BLOCK-END"
 
 
-class CandidateError(RuntimeError):
-    """A rule or trial could not be compiled or evaluated."""
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--check", action="store_true")
+    mode.add_argument("--seed", choices=(STOCK, NO_WRITES))
+    mode.add_argument("--policy", type=Path, help="C++ file with one editable block")
+    parser.add_argument("--full", action="store_true", help="Replay the full synthetic window")
+    args = parser.parse_args()
+    with tempfile.TemporaryDirectory() as temporary:
+        inputs = Path(temporary)
+        prepare_synthetic_requests(inputs)
+        if args.check:
+            check_integration(inputs)
+            return
+        source = args.policy.read_text() if args.policy else seed_source(args.seed)
+        stop_us = END_US if args.full else SEARCH_STOP_US
+        print(json.dumps(evaluate(source, inputs, stop_us), indent=2))
 
 
-def write_json(path, data):
-    """Publish a completed record so a partial write cannot become a result."""
-    with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as file:
-        json.dump(data, file, indent=2, allow_nan=False)
-        file.write("\n")
-    Path(file.name).replace(path)
+def evaluate(source, inputs, stop_us=SEARCH_STOP_US, max_seconds=60):
+    deadline = time.monotonic() + max_seconds
+    with tempfile.TemporaryDirectory() as temporary:
+        directory = Path(temporary)
+        module = None if source is None else compile_candidate(source, directory, max_seconds)
+        results = []
+        for seed in SEEDS:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise CandidateError("Evaluation timed out")
+            try:
+                counts = replay_one_seed(
+                    inputs, seed, directory / f"seed-{seed}", stop_us, remaining, module
+                )
+            except subprocess.TimeoutExpired as error:
+                raise CandidateError("Evaluation timed out") from error
+            if not (0 <= counts["writes"] <= WRITE_BUDGET
+                    and 0 <= counts["credited_hits"] <= counts["eligible_first_distinct"]):
+                raise CandidateError("Replay counters are inconsistent")
+            results.append({"seed": seed, "counts": {name: counts[name] for name in COUNTS}})
+    totals = {name: sum(row["counts"][name] for row in results) for name in COUNTS}
+    return {"seeds": results, "totals": totals}
 
 
-def seed_source(arm):
-    """Bundle the public controller into the stock starting rule."""
-    filename = arm.replace("-", "_") + "_policy.cpp"
-    seed = (HERE / filename).read_text()
-    if arm == STOCK:
-        controller = (HERE.parent / "write_controller.hpp").read_text()
-        controller_lines = (line for line in controller.splitlines() if not line.startswith("#"))
-        seed = "\n".join(controller_lines).strip() + "\n\n" + seed
-    return f"{EDIT_START}\n{seed}{EDIT_END}\n"
-
-
-def candidate_body(source):
-    """Extract the one block the search may edit."""
-    if len(source) > 80_000 or source.count(EDIT_START) != 1 or source.count(EDIT_END) != 1:
-        raise CandidateError("Expected one editable block of at most 80,000 characters")
-    before, _, rest = source.partition(EDIT_START)
-    body, marker, after = rest.partition(EDIT_END)
-    if not marker or before.strip() or after.strip():
-        raise CandidateError("Put the whole rule inside the editable block")
-    if re.search(r"#|%:|\?\?=|\\|\b(?:asm|__asm|__asm__)\b", body):
-        raise CandidateError("Use ordinary C++ with the supplied headers")
-    return body
-
-
-def compile_candidate(source, directory, timeout):
-    """Compile the rule for the worker's fixed interface and bound its memory."""
-    sdk = os.environ.get("WASI_SDK_PATH")
-    if not sdk:
-        raise RuntimeError("Set WASI_SDK_PATH to your WASI SDK directory")
-    compiler = Path(sdk).expanduser().resolve() / "bin" / "clang++"
-    if not compiler.is_file():
-        raise RuntimeError(f"WASI SDK compiler missing at {compiler}")
-    (directory / "candidate.hpp").write_text(candidate_body(source))
-    module = directory / "candidate.wasm"
-    command = [
-        str(compiler), "-O2", "-std=c++17", "-fno-exceptions", "-fno-rtti",
-        "-ffp-contract=off", "-mexec-model=reactor", "-Wl,--max-memory=67108864",
-        "-Wl,--export=offer_buffer", "-Wl,--export=answer_buffer", "-Wl,--export=decide",
-        "-I", str(directory), str(HERE / "policy_module.cpp"), "-o", str(module),
-    ]
-    try:
-        build = subprocess.run(
-            command, cwd=directory, env={"PATH": "/usr/bin:/bin", "TMPDIR": str(directory)},
-            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=min(timeout, 45),
-        )
-    except subprocess.TimeoutExpired as error:
-        raise CandidateError("Candidate compilation timed out") from error
-    if build.returncode:
-        raise CandidateError("Candidate did not compile\n" + build.stderr[:4000].decode(errors="replace"))
-    return module
-
-
-def write_array(path, kind, values):
-    """Write numbers in the simulator's little-endian binary format."""
-    data = array(kind, values)
-    if sys.byteorder != "little":
-        data.byteswap()
-    path.write_bytes(data.tobytes())
-
-
+# Synthetic requests and predictions.
 def prepare_synthetic_requests(folder):
-    """Generate repeat reads and enough offers to exercise budget updates."""
     stream = folder / "requests"
     counts, sessions, arrival_times, block_ids = trace_array_paths(stream)
     request_count = 4800
@@ -132,14 +98,21 @@ def prepare_synthetic_requests(folder):
     )
 
 
+def write_array(path, kind, values):
+    data = array(kind, values)
+    if sys.byteorder != "little":
+        data.byteswap()
+    path.write_bytes(data.tobytes())
+
+
+# Run the simulator with the candidate attached.
 def replay_one_seed(inputs, seed, output, stop_us, timeout, module=None):
-    """Replay one seed and use the proposed rule when a module is supplied."""
     arguments = (
         inputs / "requests", BLOCK_ID_COUNT, FLASH_BLOCKS, HBM_BLOCKS,
         inputs / "zero.u8", inputs / "eligible.u8", inputs / "predictions.f64", seed,
         WRITE_BUDGET, START_US, END_US, inputs / "hbm_only_prefix.i32", output,
     )
-    # Stop search feedback halfway through while keeping the full budget horizon.
+    # Search stops halfway through the replay. Budget pacing still uses the full window.
     environment = {"RANCHO_REPLAY_STOP_US": str(stop_us)}
     if module is None:
         return run_cache_simulation(*arguments, env=environment, timeout=timeout)
@@ -169,33 +142,7 @@ def replay_one_seed(inputs, seed, output, stop_us, timeout, module=None):
                 worker.kill()
 
 
-def evaluate(source, inputs, stop_us=SEARCH_STOP_US, max_seconds=60):
-    """Run the same three seeds, keeping only hit counts and write totals."""
-    deadline = time.monotonic() + max_seconds
-    with tempfile.TemporaryDirectory() as temporary:
-        directory = Path(temporary)
-        module = None if source is None else compile_candidate(source, directory, max_seconds)
-        results = []
-        for seed in SEEDS:
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                raise CandidateError("Evaluation timed out")
-            try:
-                counts = replay_one_seed(
-                    inputs, seed, directory / f"seed-{seed}", stop_us, remaining, module
-                )
-            except subprocess.TimeoutExpired as error:
-                raise CandidateError("Evaluation timed out") from error
-            if not (0 <= counts["writes"] <= WRITE_BUDGET
-                    and 0 <= counts["credited_hits"] <= counts["eligible_first_distinct"]):
-                raise CandidateError("Replay counters are inconsistent")
-            results.append({"seed": seed, "counts": {name: counts[name] for name in COUNTS}})
-    totals = {name: sum(row["counts"][name] for row in results) for name in COUNTS}
-    return {"seeds": results, "totals": totals}
-
-
 def check_integration(inputs):
-    """Check that a rule supplied over the worker pipe replaces stock decisions."""
     native = evaluate(None, inputs)
     stock = evaluate(seed_source(STOCK), inputs)
     no_writes = evaluate(seed_source(NO_WRITES), inputs)
@@ -211,23 +158,66 @@ def check_integration(inputs):
     print("Stock, no paid writes and eager writes all passed the synthetic replay checks")
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    mode = parser.add_mutually_exclusive_group(required=True)
-    mode.add_argument("--check", action="store_true")
-    mode.add_argument("--seed", choices=(STOCK, NO_WRITES))
-    mode.add_argument("--policy", type=Path, help="C++ file with one editable block")
-    parser.add_argument("--full", action="store_true", help="Replay the full synthetic window")
-    args = parser.parse_args()
-    with tempfile.TemporaryDirectory() as temporary:
-        inputs = Path(temporary)
-        prepare_synthetic_requests(inputs)
-        if args.check:
-            check_integration(inputs)
-            return
-        source = args.policy.read_text() if args.policy else seed_source(args.seed)
-        stop_us = END_US if args.full else SEARCH_STOP_US
-        print(json.dumps(evaluate(source, inputs, stop_us), indent=2))
+# Build the candidate for the policy worker.
+def seed_source(arm):
+    filename = arm.replace("-", "_") + "_policy.cpp"
+    source = (HERE / filename).read_text()
+    if arm == STOCK:
+        controller = (HERE.parent / "write_controller.hpp").read_text()
+        controller_lines = (line for line in controller.splitlines() if not line.startswith("#"))
+        source = "\n".join(controller_lines).strip() + "\n\n" + source
+    return f"{EDIT_START}\n{source}{EDIT_END}\n"
+
+
+def candidate_body(source):
+    if len(source) > 80_000 or source.count(EDIT_START) != 1 or source.count(EDIT_END) != 1:
+        raise CandidateError("Expected one editable block of at most 80,000 characters")
+    before, _, rest = source.partition(EDIT_START)
+    body, marker, after = rest.partition(EDIT_END)
+    if not marker or before.strip() or after.strip():
+        raise CandidateError("Put the whole rule inside the editable block")
+    if re.search(r"#|%:|\?\?=|\\|\b(?:asm|__asm|__asm__)\b", body):
+        raise CandidateError("Use ordinary C++ with the supplied headers")
+    return body
+
+
+def compile_candidate(source, directory, timeout):
+    sdk = os.environ.get("WASI_SDK_PATH")
+    if not sdk:
+        raise RuntimeError("Set WASI_SDK_PATH to your WASI SDK directory")
+    compiler = Path(sdk).expanduser().resolve() / "bin" / "clang++"
+    if not compiler.is_file():
+        raise RuntimeError(f"WASI SDK compiler missing at {compiler}")
+    (directory / "candidate.hpp").write_text(candidate_body(source))
+    module = directory / "candidate.wasm"
+    command = [
+        str(compiler), "-O2", "-std=c++17", "-fno-exceptions", "-fno-rtti",
+        "-ffp-contract=off", "-mexec-model=reactor", "-Wl,--max-memory=67108864",
+        "-Wl,--export=offer_buffer", "-Wl,--export=answer_buffer", "-Wl,--export=decide",
+        "-I", str(directory), str(HERE / "policy_module.cpp"), "-o", str(module),
+    ]
+    try:
+        build = subprocess.run(
+            command, cwd=directory, env={"PATH": "/usr/bin:/bin", "TMPDIR": str(directory)},
+            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=min(timeout, 45),
+        )
+    except subprocess.TimeoutExpired as error:
+        raise CandidateError("Candidate compilation timed out") from error
+    if build.returncode:
+        raise CandidateError("Candidate did not compile\n" + build.stderr[:4000].decode(errors="replace"))
+    return module
+
+
+def write_json(path, data):
+    """Replace the record after writing it in full."""
+    with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as file:
+        json.dump(data, file, indent=2, allow_nan=False)
+        file.write("\n")
+    Path(file.name).replace(path)
+
+
+class CandidateError(RuntimeError):
+    """A rule or trial could not be compiled or evaluated."""
 
 
 if __name__ == "__main__":
