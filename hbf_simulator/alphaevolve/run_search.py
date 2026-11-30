@@ -1,4 +1,8 @@
-"""Get rules from AlphaEvolve and score them on the synthetic trace."""
+"""Ask AlphaEvolve for a flash rule and replay each proposal locally.
+
+Start from an existing policy, tune the numbers in each proposal, then send
+back its hit-count difference versus stock RANCHO.
+"""
 
 import argparse
 import fcntl
@@ -23,7 +27,9 @@ SOURCE_NAME = "policy.cpp"
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--arm", choices=(STOCK, NO_WRITES, "both"), default="both")
+    starting_policy = parser.add_mutually_exclusive_group()
+    starting_policy.add_argument("--arm", choices=(STOCK, NO_WRITES, "both"), default="both")
+    starting_policy.add_argument("--start-from", type=Path, help="Continue from a saved C++ rule")
     parser.add_argument("--run-name", required=True)
     parser.add_argument("--model", required=True, help="Gemini model available to your app")
     parser.add_argument("--candidates", type=int, default=2, help="new proposals per starting rule")
@@ -42,6 +48,14 @@ def main():
     if os.environ["LOCATION"] not in {"global", "us", "eu"}:
         parser.error("Use your AlphaEvolve app location: global, us or eu")
 
+    if args.start_from:
+        source = args.start_from.read_text()
+        candidate_body(source)
+        starting_rules = [("custom", source)]
+    else:
+        arms = (STOCK, NO_WRITES) if args.arm == "both" else (args.arm,)
+        starting_rules = [(arm, seed_source(arm)) for arm in arms]
+
     root = Path(__file__).resolve().parents[2]
     output = root / "build" / "alphaevolve" / args.run_name
     output.mkdir(parents=True, exist_ok=True)
@@ -52,7 +66,6 @@ def main():
             prepare_synthetic_requests(inputs)
             check_integration(inputs)
             baseline_hits = evaluate(None, inputs)["totals"]["credited_hits"]
-            arms = (STOCK, NO_WRITES) if args.arm == "both" else (args.arm,)
             settings = {
                 "model": args.model,
                 "max_programs": args.candidates + 1,  # Google counts the starting rule.
@@ -72,17 +85,24 @@ def main():
             def replay(source, remaining_seconds):
                 return evaluate(source, inputs, max_seconds=remaining_seconds)
 
-            for arm in arms:
+            for arm, source in starting_rules:
                 starting_hits = (
                     baseline_hits if arm == STOCK
-                    else evaluate(seed_source(NO_WRITES), inputs)["totals"]["credited_hits"]
+                    else evaluate(source, inputs)["totals"]["credited_hits"]
                 )
+                # Match the starting code when resuming a named search.
+                run_settings = {
+                    **settings,
+                    "seed_sha256": hashlib.sha256(source.encode()).hexdigest(),
+                }
                 search_from_starting_rule(
-                    arm, output / arm, settings, baseline_hits, starting_hits, replay
+                    arm, source, output / arm, run_settings, baseline_hits, starting_hits, replay
                 )
 
 
-def search_from_starting_rule(arm, run_directory, settings, baseline_hits, starting_hits, replay):
+def search_from_starting_rule(
+    arm, source, run_directory, settings, baseline_hits, starting_hits, replay
+):
     client = make_cloud_client()
     run_directory.mkdir(parents=True, exist_ok=True)
     report_path = run_directory / "run.json"
@@ -90,7 +110,7 @@ def search_from_starting_rule(arm, run_directory, settings, baseline_hits, start
         report = read_json(report_path)
     else:
         report = register_search(
-            client, arm, run_directory, settings, baseline_hits, starting_hits
+            client, arm, source, run_directory, settings, baseline_hits, starting_hits
         )
     if any(report.get(key) != value for key, value in settings.items()):
         raise ValueError("Saved run settings differ. Give the new campaign a different name.")
@@ -255,10 +275,9 @@ def make_cloud_client():
     )
 
 
-def register_search(client, arm, run_directory, settings, baseline_hits, starting_hits):
+def register_search(client, arm, source, run_directory, settings, baseline_hits, starting_hits):
     from alpha_evolve.experiment import AlphaEvolveExperiment
 
-    source = seed_source(arm)
     (run_directory / "starting-policy.cpp").write_text(source)
     experiment = AlphaEvolveExperiment(client, lambda _: {}, settings["max_programs"])
     prompt = PROMPT + (TUNING_INSTRUCTIONS if settings["tuning_trials"] > 1 else "")
@@ -288,7 +307,6 @@ def register_search(client, arm, run_directory, settings, baseline_hits, startin
         "experiment": experiment.experiment_name,
         "arm": arm,
         "seed_score": seed_score,
-        "seed_sha256": hashlib.sha256(source.encode()).hexdigest(),
         "status": "starting",
         "candidates": [],
     }

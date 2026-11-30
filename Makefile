@@ -20,6 +20,9 @@ test-demo: build/rancho build/hbm_only_readable_prefix
 test-simulator: build/rancho build/hbm_only_readable_prefix
 	$(PYTHON) hbf_simulator/tests/simulator_regression.py
 
-.PHONY: test-alphaevolve
+.PHONY: demo-alphaevolve test-alphaevolve
+demo-alphaevolve: build/rancho build/hbm_only_readable_prefix
+	$(PYTHON) -m hbf_simulator.alphaevolve.evaluate --compare --full
+
 test-alphaevolve: build/rancho build/hbm_only_readable_prefix
 	$(PYTHON) -m hbf_simulator.alphaevolve.evaluate --check

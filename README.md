@@ -72,9 +72,11 @@ The demo processes 1,200 requests across eight conversations. It prints cache-hi
 
 For a three-request walkthrough, run `make demo`. [Example code](hbf_simulator/examples/README.md) · [Run with vLLM on a GPU](hbf_serving/README.md#run-the-demo).
 
-## AlphaEvolve example
+## AI-Propeller extension
 
-We also tried the search loop from AI-Propeller on RANCHO. AlphaEvolve proposes changes to the flash write rule, a local script tries different settings, and the simulator measures cache hits under the same write limit. The [AlphaEvolve example](hbf_simulator/alphaevolve/README.md) shows the loop on synthetic requests and runs the local checks on a CPU.
+I adapted the [Magellan workflow from AI-Propeller](https://arxiv.org/html/2606.00131v1#S4) to see whether it could improve RANCHO’s flash write rule. AlphaEvolve asks Gemini to propose changes to the rule. A local script tries different settings and uses the simulator to measure cache hits under the same write limit.
+
+The [AlphaEvolve example](hbf_simulator/alphaevolve/README.md) explains what changed and compares RANCHO, the first generated rule, and its follow-up on synthetic requests.
 
 ## Read the code
 

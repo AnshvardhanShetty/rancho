@@ -1,4 +1,8 @@
-"""Replay one flash rule on synthetic requests."""
+"""Run flash admission rules on the same synthetic requests.
+
+Each rule receives the same predictions and write allowance. The simulator
+applies the decisions and counts cache hits and writes.
+"""
 
 import argparse
 from array import array
@@ -17,6 +21,7 @@ from ..experiments.run_simulation import run_cache_simulation, run_program
 from ..experiments.trace_reader import trace_array_paths
 
 HERE = Path(__file__).resolve().parent
+POLICY_DIRECTORY = HERE / "policies"
 STOCK, NO_WRITES = "stock", "no-writes"
 SEEDS = (17, 29, 43)
 START_US = 1_000_000
@@ -33,6 +38,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--check", action="store_true")
+    mode.add_argument("--compare", action="store_true", help="Compare the three saved rules")
     mode.add_argument("--seed", choices=(STOCK, NO_WRITES))
     mode.add_argument("--policy", type=Path, help="C++ file with one editable block")
     parser.add_argument("--full", action="store_true", help="Replay the full synthetic window")
@@ -43,9 +49,27 @@ def main():
         if args.check:
             check_integration(inputs)
             return
-        source = args.policy.read_text() if args.policy else seed_source(args.seed)
         stop_us = END_US if args.full else SEARCH_STOP_US
+        if args.compare:
+            print_comparison(inputs, stop_us)
+            return
+        source = args.policy.read_text() if args.policy else seed_source(args.seed)
         print(json.dumps(evaluate(source, inputs, stop_us), indent=2))
+
+
+def print_comparison(inputs, stop_us):
+    """Show both hits and write spending for each rule on the same requests."""
+    policies = (
+        ("Stock RANCHO", None),
+        ("First generated rule", (POLICY_DIRECTORY / "first_generated.cpp").read_text()),
+        ("Follow-up rule", (POLICY_DIRECTORY / "follow_up.cpp").read_text()),
+    )
+    print("Synthetic replay (totals across three seeds)")
+    print(f"{'Policy':<24} {'Eligible hit rate':>17} {'Blocks written':>15}")
+    for name, source in policies:
+        counts = evaluate(source, inputs, stop_us)["totals"]
+        hit_rate = counts["credited_hits"] / counts["eligible_first_distinct"]
+        print(f"{name:<24} {hit_rate:>17.2%} {counts['writes']:>15,}")
 
 
 def evaluate(source, inputs, stop_us=SEARCH_STOP_US, max_seconds=60):
@@ -161,7 +185,7 @@ def check_integration(inputs):
 # Build the candidate for the policy worker.
 def seed_source(arm):
     filename = arm.replace("-", "_") + "_policy.cpp"
-    source = (HERE / filename).read_text()
+    source = (POLICY_DIRECTORY / filename).read_text()
     if arm == STOCK:
         controller = (HERE.parent / "write_controller.hpp").read_text()
         controller_lines = (line for line in controller.splitlines() if not line.startswith("#"))
