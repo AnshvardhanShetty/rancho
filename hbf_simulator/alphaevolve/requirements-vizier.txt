@@ -1,0 +1,10 @@
+# Optional standalone tuning environment (Python 3.11).
+google-vizier[jax,algorithms]==0.1.24
+jax==0.4.35
+jaxlib==0.4.35
+flax==0.10.2
+optax==0.2.4
+chex==0.1.88
+tfp-nightly==0.25.0.dev20241025
+numpy==1.26.4
+protobuf==5.29.6

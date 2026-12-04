@@ -76,7 +76,7 @@ For a three-request walkthrough, run `make demo`. [Example code](hbf_simulator/e
 
 I adapted the [Magellan workflow from AI-Propeller](https://arxiv.org/html/2606.00131v1#S4) to see whether it could improve RANCHO’s flash write rule. AlphaEvolve asks Gemini to propose changes to the rule. A local script tries different settings and uses the simulator to measure cache hits under the same write limit.
 
-The [AlphaEvolve example](hbf_simulator/alphaevolve/README.md) explains what changed and compares RANCHO, the first generated rule, and its follow-up on synthetic requests.
+On days 6–7 of a recorded workload, original RANCHO served **95.79%** of eligible reads, Gemini’s first rule **97.05%**, and its follow-up **97.53%**. All three started with the same cached blocks and flash write allowance for each replay seed. See the [experiment and its evaluation conditions](hbf_simulator/alphaevolve/README.md#recorded-workload-results), or [try Vizier on synthetic requests](hbf_simulator/alphaevolve/README.md#tune-a-saved-rule-with-vizier).
 
 ## Read the code
 
