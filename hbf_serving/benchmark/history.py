@@ -6,7 +6,6 @@ from collections import OrderedDict
 class FilteredHistory:
     """Keep past reuse counts and an independent HBM-only comparison cache."""
 
-    # Start with empty comparison-cache contents and reuse counts.
     def __init__(self, capacity):
         """Start with empty comparison-cache contents and reuse counts."""
         self.capacity = capacity
@@ -15,7 +14,6 @@ class FilteredHistory:
         self.counts = {}
         self.processed = set()
 
-    # Read earlier reuse and stage new observations for after this decision.
     def prepare(self, request_id, keys, session, suffix_begin):
         """Read earlier reuse and stage new observations for after this decision."""
         assert request_id not in self.processed and 0 <= suffix_begin <= len(keys)
@@ -53,21 +51,20 @@ class FilteredHistory:
             pending=pending,
         )
 
-    # Apply the staged observations after the write decision.
-    def commit(self, t):
+    def commit(self, observation):
         """Apply the staged observations after the write decision."""
-        for key in t["keys"][t["shadow_cached_pages"] :]:
+        for key in observation["keys"][observation["shadow_cached_pages"] :]:
             if self.capacity:
                 self.cache[key] = True
                 self.cache.move_to_end(key)
                 if len(self.cache) > self.capacity:
                     # Remove the least recently used entry, at the front of the ordered map.
                     self.cache.popitem(last=False)
-        for key in t["pending"]:
+        for key in observation["pending"]:
             # Apply one new filtered reuse observation after admission has used the earlier
             # counts.
             self.counts[key] = self.counts.get(key, 0) + 1
-        for key in t["keys"]:
+        for key in observation["keys"]:
             # Remember this block's most recent session, even when it was not admitted.
-            self.stamps[key] = t["session"]
-        self.processed.add(t["request_id"])
+            self.stamps[key] = observation["session"]
+        self.processed.add(observation["request_id"])

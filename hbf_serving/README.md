@@ -34,7 +34,7 @@ Each command starts a fresh engine and writes its measurements to a new output d
 
 1. [Receive it](benchmark/fixed_intake.py). Requests arrive at a fixed rate. A later turn waits until its previous turn finishes.
 2. [Look up its prefix](benchmark/direct_backend.py). vLLM reuses cached KV and computes the remaining prompt. Both setups have 960 HBM pages for active requests. With flash, at most 144 idle prefix pages stay in HBM. [Idle-prefix limit](benchmark/idle_limit.py).
-3. [Decide what to save](benchmark/rancho_admission.py). The hour-72 predictor scores the newly computed KV. The global cutoff and remaining write allowance determine admission. The warm-up can use one device-day of credit. Measured writes also need credit earned in elapsed time at one drive write per day.
+3. [Decide what to save](benchmark/rancho_admission.py). For each request, `RanchoAdmission.predict_reuse()` uses the same hour-72 model. Then `hbf_prefill_complete()` asks the controller whether the score justifies a write. The global cutoff and remaining write allowance determine admission. The warm-up can use one device-day of credit. Measured writes also need credit earned in elapsed time at one drive write per day.
 4. [Complete the write](benchmark/direct_backend_hbf.py). A separate region of device memory emulates 13,056 HBF pages. A background worker copies KV at native GPU speed and the scheduler publishes the pages after completion. Timing is specific to this emulation.
 
 [Benchmark entry point](benchmark/run.py) · [Earlier eight-chat demo](DEMO.md) · [Trained predictors](../models/README.md)

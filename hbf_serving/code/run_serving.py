@@ -1,7 +1,7 @@
-"""Run one serving benchmark and check its recorded requests and writes
+"""Run the earlier eight-conversation serving demo.
 
-run_serving_comparison sends requests and saves the engine logs
-compute_serving_results counts hits and measures timings from those logs
+Prepare the prompts and cache settings, start vLLM, then serve and time each turn.
+compute_serving_results() reads the resulting logs and counts hits and writes.
 """
 
 import argparse
@@ -186,8 +186,8 @@ def compute_serving_results(run_directory, workload_settings):
     return result
 
 
-def run_serving_comparison(workload_settings, comparison_settings, run_directory):
-    """Start a fresh engine, issue requests, drain its queue and save metrics."""
+def prepare_demo(workload_settings, comparison_settings, run_directory):
+    """Save the prompts' settings and pass the chosen cache allocation to vLLM."""
     run_directory.mkdir(exist_ok=False)
     # Prepare identical prompts and the selected cache allocation.
     hbm, hbf = comparison_settings["hbm"], comparison_settings["hbf"]
@@ -243,161 +243,177 @@ def run_serving_comparison(workload_settings, comparison_settings, run_directory
     write_run_json(run_directory / "workload_settings.json", workload_settings)
     write_run_json(run_directory / "comparison_settings.json", comparison_settings)
     os.environ["RANCHO_HBF_ENGINE_SETTINGS"] = str(engine_settings_file)
-    from vllm import LLM, SamplingParams
+    return payload, engine_settings
+
+
+def start_demo_engine(workload_settings, engine_settings):
+    """Choose the scheduler and connector for this cache configuration."""
+    from vllm import LLM
     from vllm.config import KVTransferConfig
+
+    hbm, hbf = engine_settings["HBM_pages"], engine_settings["HBF_pages"]
+    model = resolve_model_path()
+    return LLM(
+        model=model,
+        moe_backend="triton",
+        tensor_parallel_size=1,
+        dtype="bfloat16",
+        enforce_eager=True,
+        enable_prefix_caching=True,
+        max_model_len=workload_settings["context_limit"],
+        max_num_seqs=workload_settings["max_num_seqs"],
+        max_num_batched_tokens=2048,
+        block_size=16,
+        kv_cache_memory_bytes=(1 + hbm + hbf) * workload_settings["native_page_bytes"],
+        gpu_memory_utilization=0.15,
+        distributed_executor_backend="mp",
+        async_scheduling=False,
+        scheduler_cls=(
+            "direct_backend_hbf.HBFScheduler"
+            if hbf
+            else (
+                "direct_backend.RetainedPrefixScheduler"
+                if engine_settings["baseline_prefix_retention"]
+                else "direct_backend.DirectScheduler"
+            )
+        ),
+        worker_extension_cls="native_pages.MemoryProbe",
+        kv_transfer_config=KVTransferConfig(
+            kv_connector="HBFConnector" if hbf else "DirectConnector",
+            kv_connector_module_path="direct_backend_hbf" if hbf else "direct_backend",
+            kv_role="kv_both",
+        ),
+    )
+
+
+def serve_demo_requests(llm, payload, workload_settings, comparison_settings, run_directory):
+    """Warm the shared prefixes, submit measured turns at the offered rate, and drain replies."""
+    from vllm import SamplingParams
     from vllm.sampling_params import RequestOutputKind
 
-    model = resolve_model_path()
-    llm = None
-    try:
-        # Install the custom scheduler and connector in a fresh vLLM engine.
-        llm = LLM(
-            model=model,
-            moe_backend="triton",
-            tensor_parallel_size=1,
-            dtype="bfloat16",
-            enforce_eager=True,
-            enable_prefix_caching=True,
-            max_model_len=workload_settings["context_limit"],
-            max_num_seqs=workload_settings["max_num_seqs"],
-            max_num_batched_tokens=2048,
-            block_size=16,
-            kv_cache_memory_bytes=(1 + hbm + hbf) * workload_settings["native_page_bytes"],
-            gpu_memory_utilization=0.15,
-            distributed_executor_backend="mp",
-            async_scheduling=False,
-            scheduler_cls=(
-                "direct_backend_hbf.HBFScheduler"
-                if hbf
-                else (
-                    "direct_backend.RetainedPrefixScheduler"
-                    if engine_settings["baseline_prefix_retention"]
-                    else "direct_backend.DirectScheduler"
-                )
-            ),
-            worker_extension_cls="native_pages.MemoryProbe",
-            kv_transfer_config=KVTransferConfig(
-                kv_connector="HBFConnector" if hbf else "DirectConnector",
-                kv_connector_module_path="direct_backend_hbf" if hbf else "direct_backend",
-                kv_role="kv_both",
+    request_count = len(payload)
+    state = {}
+    aliases = {}
+    pending = set()
+    completed = 0
+
+    # Submit one request and remember its scheduled arrival time.
+    def submit(request_index, scheduled, begin):
+        rid = f"row{request_index}"
+        state[rid] = dict(
+            row=request_index,
+            expected_output_tokens=64,
+            scheduled_ns=scheduled,
+            dispatch_ns=time.monotonic_ns(),
+            first_token_ns=None,
+            last_token_ns=None,
+            generated_tokens=0,
+            finish_ns=None,
+            status="RUNNING",
+            cached_tokens=None,
+            warmup=request_index < workload_settings["groups"],
+            measurement_start_ns=begin,
+        )
+        internal = llm.llm_engine.add_request(
+            rid,
+            dict(prompt_token_ids=payload[request_index]),
+            SamplingParams(
+                temperature=0,
+                max_tokens=64,
+                min_tokens=64,
+                ignore_eos=True,
+                detokenize=False,
+                seed=17,
+                output_kind=RequestOutputKind.DELTA,
             ),
         )
+        aliases[internal] = rid
+        aliases[rid] = rid
+        pending.add(rid)
+
+    # Advance the engine and record generated tokens and completions.
+    def advance_engine_and_record_outputs(handle):
+        nonlocal completed
+        outputs = llm.llm_engine.step()
+        now = time.monotonic_ns()
+        for request in outputs:
+            rid = aliases[request.request_id]
+            request_record = state[rid]
+            count = sum(len(item.token_ids) for item in request.outputs)
+            if count:
+                request_record["first_token_ns"] = request_record["first_token_ns"] or now
+                request_record["last_token_ns"] = now
+                request_record["generated_tokens"] += count
+            request_record["cached_tokens"] = request.num_cached_tokens
+            if request.finished:
+                request_record.update(finish_ns=now, status="COMPLETE")
+                pending.remove(rid)
+                completed += 1
+                handle.write(json.dumps(request_record) + "\n")
+
+    # Fill each shared context, then start the timed arrival stream.
+    with (run_directory / "requests.jsonl").open("x", buffering=1) as handle:
+        for conversation_index in range(workload_settings["groups"]):
+            now = time.monotonic_ns()
+            submit(conversation_index, now, now)
+            while pending:
+                advance_engine_and_record_outputs(handle)
+        begin = time.monotonic_ns()
+        write_run_json(
+            run_directory / "MEASUREMENT_CLOCK.json",
+            dict(
+                measurement_start_ns=begin,
+                clock="monotonic_ns",
+                startup_requests_completed=workload_settings["groups"],
+            ),
+        )
+        dispatched = workload_settings["groups"]
+        last_progress_ns = begin
+        while completed < request_count:
+            now = time.monotonic_ns()
+            while dispatched < request_count:
+                measured_request_index = dispatched - workload_settings["groups"]
+                scheduled = begin + round(
+                    measured_request_index * 1e9 / comparison_settings["rate"]
+                )
+                if now < scheduled:
+                    break
+                submit(dispatched, scheduled, begin)
+                dispatched += 1
+                now = time.monotonic_ns()
+            if not pending:
+                measured_request_index = dispatched - workload_settings["groups"]
+                next_ns = begin + round(
+                    measured_request_index * 1e9 / comparison_settings["rate"]
+                )
+                time.sleep(max(0, min(0.02, (next_ns - time.monotonic_ns()) / 1e9)))
+                continue
+            advance_engine_and_record_outputs(handle)
+            now = time.monotonic_ns()
+            if now - last_progress_ns > 15_000_000_000 or completed == request_count:
+                write_run_json(
+                    run_directory / "PROGRESS.json",
+                    dict(
+                        dispatched=dispatched - workload_settings["groups"],
+                        completed=completed - workload_settings["groups"],
+                        pending=len(pending),
+                        elapsed_seconds=(now - begin) / 1e9,
+                    ),
+                )
+                last_progress_ns = now
+
+
+def run_serving_comparison(workload_settings, comparison_settings, run_directory):
+    """Configure the two tiers, run one policy, then count its hits and writes."""
+    payload, engine_settings = prepare_demo(workload_settings, comparison_settings, run_directory)
+    llm = start_demo_engine(workload_settings, engine_settings)
+    try:
         geometry = llm.collective_rpc("rancho_memory_snapshot")
         write_run_json(run_directory / "GEOMETRY.json", geometry)
-        assert geometry[0]["native_cache_blocks"] == 1 + hbm + hbf
-        state = {}
-        aliases = {}
-        pending = set()
-        completed = 0
-        serial = 0
-
-        # Submit one request and remember its scheduled arrival time.
-        def submit(request_index, scheduled, begin):
-            rid = f"row{request_index}"
-            state[rid] = dict(
-                row=request_index,
-                expected_output_tokens=64,
-                scheduled_ns=scheduled,
-                dispatch_ns=time.monotonic_ns(),
-                first_token_ns=None,
-                last_token_ns=None,
-                generated_tokens=0,
-                finish_ns=None,
-                status="RUNNING",
-                cached_tokens=None,
-                warmup=request_index < workload_settings["groups"],
-                measurement_start_ns=begin,
-            )
-            internal = llm.llm_engine.add_request(
-                rid,
-                dict(prompt_token_ids=payload[request_index]),
-                SamplingParams(
-                    temperature=0,
-                    max_tokens=64,
-                    min_tokens=64,
-                    ignore_eos=True,
-                    detokenize=False,
-                    seed=17,
-                    output_kind=RequestOutputKind.DELTA,
-                ),
-            )
-            aliases[internal] = rid
-            aliases[rid] = rid
-            pending.add(rid)
-
-        # Advance the engine and record generated tokens and completions.
-        def advance_engine_and_record_outputs(handle):
-            nonlocal completed
-            outputs = llm.llm_engine.step()
-            now = time.monotonic_ns()
-            for request in outputs:
-                rid = aliases[request.request_id]
-                request_record = state[rid]
-                count = sum(len(item.token_ids) for item in request.outputs)
-                if count:
-                    request_record["first_token_ns"] = request_record["first_token_ns"] or now
-                    request_record["last_token_ns"] = now
-                    request_record["generated_tokens"] += count
-                request_record["cached_tokens"] = request.num_cached_tokens
-                if request.finished:
-                    request_record.update(finish_ns=now, status="COMPLETE")
-                    pending.remove(rid)
-                    completed += 1
-                    handle.write(json.dumps(request_record) + "\n")
-
-        # Fill each shared context, then start the timed arrival stream.
-        with (run_directory / "requests.jsonl").open("x", buffering=1) as handle:
-            for conversation_index in range(workload_settings["groups"]):
-                now = time.monotonic_ns()
-                submit(conversation_index, now, now)
-                while pending:
-                    advance_engine_and_record_outputs(handle)
-            begin = time.monotonic_ns()
-            write_run_json(
-                run_directory / "MEASUREMENT_CLOCK.json",
-                dict(
-                    measurement_start_ns=begin,
-                    clock="monotonic_ns",
-                    startup_requests_completed=workload_settings["groups"],
-                ),
-            )
-            dispatched = workload_settings["groups"]
-            last_progress_ns = begin
-            while completed < request_count:
-                now = time.monotonic_ns()
-                while dispatched < request_count:
-                    measured_request_index = dispatched - workload_settings["groups"]
-                    scheduled = begin + round(
-                        measured_request_index * 1e9 / comparison_settings["rate"]
-                    )
-                    if now < scheduled:
-                        break
-                    submit(dispatched, scheduled, begin)
-                    dispatched += 1
-                    now = time.monotonic_ns()
-                if not pending:
-                    measured_request_index = dispatched - workload_settings["groups"]
-                    next_ns = begin + round(
-                        measured_request_index * 1e9 / comparison_settings["rate"]
-                    )
-                    time.sleep(max(0, min(0.02, (next_ns - time.monotonic_ns()) / 1e9)))
-                    continue
-                advance_engine_and_record_outputs(handle)
-                now = time.monotonic_ns()
-                if now - last_progress_ns > 15_000_000_000 or completed == request_count:
-                    write_run_json(
-                        run_directory / "PROGRESS.json",
-                        dict(
-                            dispatched=dispatched - workload_settings["groups"],
-                            completed=completed - workload_settings["groups"],
-                            pending=len(pending),
-                            elapsed_seconds=(now - begin) / 1e9,
-                        ),
-                    )
-                    last_progress_ns = now
+        assert geometry[0]["native_cache_blocks"] == 1 + engine_settings["HBM_pages"] + engine_settings["HBF_pages"]
+        serve_demo_requests(llm, payload, workload_settings, comparison_settings, run_directory)
     finally:
-        if llm is not None:
-            llm.llm_engine.engine_core.shutdown()
+        llm.llm_engine.engine_core.shutdown()
     result = compute_serving_results(run_directory, workload_settings)
     write_run_json(run_directory / "RESULT.json", result)
     print(

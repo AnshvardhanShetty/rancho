@@ -11,8 +11,8 @@ class WorkloadConnector(HBFConnector):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         if self.config["arm"] == "rancho":
-            from rancho_admission import HourlyAdmission
+            from rancho_admission import RanchoAdmission
 
-            self.policy = HourlyAdmission(self.config)
+            self.policy = RanchoAdmission(self.config)
         else:
             self.policy = Admission(self.config)

@@ -131,7 +131,6 @@ class NativeCachePages:
             selected[group] = ids
         return selected
 
-    # Copy every required state into an independent, unpublished snapshot.
     def capture(self, blocks):
         """Copy every required state into an independent, unpublished snapshot."""
         import torch
@@ -152,7 +151,6 @@ class NativeCachePages:
             sum(x.numel() * x.element_size() for x in pages.values()),
         )
 
-    # Validate the entire transfer before copying; caller handles completion/publication.
     def restore(self, snapshot, blocks):
         """Validate the entire transfer before copying; caller handles completion/publication."""
         import torch

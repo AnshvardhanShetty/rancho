@@ -27,7 +27,6 @@ class PhysicalBudget:
         self.total = self.startup = self.measured = 0
         self.last = origin_ns
 
-    # Return how many more pages may be written at this time.
     def limit(self, now_ns, warmup, measurement_begin_ns=None):
         """Return how many more pages may be written at this time."""
         if (
@@ -59,7 +58,6 @@ class PhysicalBudget:
         earned = self.capacity * (now_ns - self.begin) // DAY_NS
         return max(0, min(remaining, earned - self.measured))
 
-    # Charge an accepted write without exceeding its available allowance.
     def charge(self, cost, warmup, allowance):
         """Charge an accepted write without exceeding its available allowance."""
         if (
@@ -80,7 +78,6 @@ class PhysicalBudget:
             # credits.
             self.measured += cost
 
-    # Report startup and measured spending separately.
     def summary(self, end_ns, measurement_begin_ns, window_and_drain_seconds):
         """Report startup and measured spending separately."""
         if (

@@ -1,5 +1,6 @@
 """Run one HBF serving policy on the synthetic A100 workload.
-Warm the cache, offer requests at a fixed rate and measure until the last reply.
+Read in order: load the synthetic requests, configure the cache, start vLLM,
+serve the warm-up and measured requests, then summarize hits and timings.
 The second GPU-memory region emulates HBF. Run each policy in a fresh process.
 """
 
@@ -152,6 +153,7 @@ def serve(rows, engine, rate, dest):
     due = [0] * len(rows)
 
     def submit(i, at):
+        """Send one prompt to vLLM and start its timing record."""
         name = f"row{i}"
         sent = time.monotonic_ns()
         alias = native.add_request(
@@ -176,6 +178,7 @@ def serve(rows, engine, rate, dest):
         aliases[alias] = name
 
     def step():
+        """Record output tokens and release the next turn when a reply finishes."""
         for reply in native.step():
             now = time.monotonic_ns()
             record = states[aliases.get(reply.request_id, reply.request_id)]
@@ -211,6 +214,7 @@ def serve(rows, engine, rate, dest):
                     intake.completed(record["row"], now)
 
     with (dest / "sends.jsonl").open("x", buffering=1) as send_log:
+        # Warm up one request at a time before starting the measurement clock.
         warm_begin = time.monotonic_ns()
         for i in range(warm):
             due[i] = warm_begin + (saved_us[i] - saved_us[0]) * 1000
@@ -225,6 +229,7 @@ def serve(rows, engine, rate, dest):
                 native.engine_core.get_output()
             if (i + 1) % 50 == 0:
                 print("Warm-up complete", i + 1, "of", warm, time.time(), flush=True)
+        # New turns now arrive at the offered rate, including while the engine is busy.
         core.scheduler.begin_pressure()
         intake = FixedIntake(rows, warm, rate, dest)
         begin = intake.begin_clock()

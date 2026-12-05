@@ -1,13 +1,11 @@
 // Compare online cutoffs with a fresh sort of past paid offers, including
 // wraparound and ties.
-#define main simulation_main
-#include "../all_history_replay.cpp"
-#undef main
+#include "../ssd_replay_types.hpp"
 int main() {
   constexpr int events = 68000;
   for (bool expanding : {false, true}) {
     for (int budget : {0, 3000, 18000, 90000}) {
-      HbfUnitController w(budget, 0, events * 1000000LL);
+      SsdWriteController w(budget, 0, events * 1000000LL);
       w.expanding = w.order.combine_equal = expanding;
       vector<double> observed;
       for (int i = 0; i < events; ++i) {
@@ -48,8 +46,8 @@ int main() {
               tie = (goal - (lo - ranked.begin())) / (hi - lo);
             }
             require_condition(
-                w.rank_count == ranked.size() &&
-                    (expanding || w.positive_count == recent.size()) &&
+                w.ranked_offer_count == ranked.size() &&
+                    (expanding || w.recent_paid_offers == recent.size()) &&
                     w.global.score == ref && abs(w.global.tie - tie) < 1e-10,
                 "rank / tie mismatch");
           }

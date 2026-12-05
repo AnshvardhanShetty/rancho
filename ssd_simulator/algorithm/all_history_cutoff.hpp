@@ -3,45 +3,46 @@
 // The current SSD experiment uses the full history.
 #pragma once
 
-struct HbfCutoff {
+struct WriteCutoff {
   double score = -INFINITY, tie = 1;
   bool ready = false;
 };
 
-struct HbfObservation {
+struct PastOffer {
   double score;
   int64_t cost, time, id;
 };
 
-struct HbfUnitController {
+struct SsdWriteController {
   static constexpr size_t history_capacity = 20000;
   int64_t budget, start, end, written_blocks = 0, observations = 0;
   // Expanding mode uses every earlier offer for both demand and score ranking.
   bool expanding = false;
   int64_t first_offer_time = 0;
-  size_t positive_count = 0, rank_count = 0;
-  HbfCutoff global;
-  deque<HbfObservation> history;
+  size_t recent_paid_offers = 0, ranked_offer_count = 0;
+  WriteCutoff global;
+  deque<PastOffer> history;
   ScoreHistory order;
 
-  HbfUnitController(int64_t b, int64_t lo, int64_t hi)
+  SsdWriteController(int64_t b, int64_t lo, int64_t hi)
       : budget(b), start(lo), end(hi) {}
 
   // Estimate affordable demand from the same time span and costs as HBF.
   void recompute(int64_t now) {
-    const size_t demand_count = expanding ? rank_count : positive_count;
+    const size_t demand_count =
+        expanding ? ranked_offer_count : recent_paid_offers;
     if (demand_count < 100)
       return;
-    double seconds =
-        max(double(history.back().time -
-                   (expanding ? first_offer_time : history.front().time)) /
-                1e6,
-            1.0);
-    double rate = double(demand_count) / seconds;
+    const int64_t history_start =
+        expanding ? first_offer_time : history.front().time;
+    const double elapsed_seconds =
+        max(double(history.back().time - history_start) / 1e6, 1.0);
+    const double offers_per_second = double(demand_count) / elapsed_seconds;
     double remaining_seconds = max((double(end) - double(now)) / 1e6, 1.0);
     double remaining_blocks = max(double(budget - written_blocks), 0.0);
     double fraction = max(
-        0.0, min(1.0, remaining_blocks / max(rate * remaining_seconds, 1e-9)));
+        0.0, min(1.0, remaining_blocks /
+                          max(offers_per_second * remaining_seconds, 1e-9)));
     global.ready = true;
     if (fraction <= 0) {
       global.score = INFINITY;
@@ -53,8 +54,11 @@ struct HbfUnitController {
       global.tie = 1;
       return;
     }
-    double desired = fraction * double(rank_count);
-    size_t k = min(rank_count - 1, size_t(floor(double(rank_count) - desired)));
+    // Each paid offer costs one block. Find the lowest score in the affordable
+    // share.
+    double desired = fraction * double(ranked_offer_count);
+    size_t k = min(ranked_offer_count - 1,
+                   size_t(floor(double(ranked_offer_count) - desired)));
     // Correct floating-point cancellation at an exact score-group boundary.
     // The final inequalities are the same as HBF's descending cumulative-cost
     // walk.
@@ -62,9 +66,9 @@ struct HbfUnitController {
       double score = order.find_by_order(k)->first;
       size_t lo = order.order_of_key({score, LLONG_MIN});
       size_t hi = order.order_of_key({score, LLONG_MAX});
-      double above = double(rank_count - hi), equal = double(hi - lo);
+      double above = double(ranked_offer_count - hi), equal = double(hi - lo);
       if (desired <= above) {
-        require_condition(hi < rank_count, "upper boundary");
+        require_condition(hi < ranked_offer_count, "upper boundary");
         k = hi;
         continue;
       }
@@ -81,8 +85,8 @@ struct HbfUnitController {
 
   // Use the global cutoff and HBF's original half-cutoff rule when behind
   // schedule.
-  HbfCutoff cutoff_for(int64_t now, int64_t cost = 1) const {
-    HbfCutoff result = global;
+  WriteCutoff cutoff_for(int64_t now, int64_t cost = 1) const {
+    WriteCutoff result = global;
     if (cost > 0 && result.ready &&
         __int128(written_blocks) * (end - start) <
             __int128(budget) * (now - start))
@@ -102,17 +106,17 @@ struct HbfUnitController {
     history.push_back({score, cost, now, id});
     if (cost > 0) {
       order.insert({score, id});
-      ++positive_count;
-      ++rank_count;
+      ++recent_paid_offers;
+      ++ranked_offer_count;
     }
     if (history.size() > history_capacity) {
       const auto old = history.front();
       history.pop_front();
       if (old.cost > 0) {
-        --positive_count;
+        --recent_paid_offers;
         if (!expanding) {
           order.erase({old.score, old.id});
-          --rank_count;
+          --ranked_offer_count;
         }
       }
     }

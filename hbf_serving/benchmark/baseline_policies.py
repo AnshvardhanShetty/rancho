@@ -28,7 +28,8 @@ class Admission:
     def set_past(self, past):
         self.past = past
 
-    def hbf_prefill_complete(self, event, logical, features, distinct, cost, **kwargs):
+    def write_allowance(self):
+        """Read the real clock to find how many pages the worker can write now."""
         warm = self.row < self.cfg["shared_groups"]
         if not warm and self.begin is None:
             self.begin = json.loads(
@@ -36,6 +37,10 @@ class Admission:
             )["measurement_start_ns"]
         now = time.monotonic_ns()
         allowance = self.budget.limit(now, warm, self.begin)
+        return warm, allowance
+
+    def hbf_prefill_complete(self, event, logical, features, distinct, cost, **kwargs):
+        warm, allowance = self.write_allowance()
         arm = self.cfg["arm"]
         if arm == "fcfa":
             admit = cost <= allowance

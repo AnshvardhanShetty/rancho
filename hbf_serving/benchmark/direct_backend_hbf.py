@@ -71,7 +71,6 @@ class HBFConnector(DirectConnector):
             self.channel.close()
         super().shutdown()
 
-    # Score completed KV, copy accepted pages and defer reuse-history updates.
     def wait_for_save(self):
         """Score completed KV, copy accepted pages and defer reuse-history updates."""
         import torch
@@ -224,7 +223,6 @@ class HBFScheduler(DirectScheduler):
         # Drive connector polling even after the last request releases its pages.
         return super().has_requests() or bool(self.pending_writes.sources)
 
-    # Protect existing copies and prepare the next worker transfer.
     def schedule(self, *args, **kwargs):
         """Protect existing copies and prepare the next worker transfer."""
         output = super().schedule(*args, **kwargs)
@@ -250,7 +248,6 @@ class HBFScheduler(DirectScheduler):
         meta.destinations = [dst for dst in meta.destinations if dst not in protected]
         return output
 
-    # Make completed copies visible to future cache lookups.
     def update_from_output(self, scheduler_output, model_runner_output):
         """Make completed copies visible to future cache lookups."""
         conn = model_runner_output.kv_connector_output
