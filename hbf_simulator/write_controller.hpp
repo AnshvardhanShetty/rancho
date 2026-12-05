@@ -51,15 +51,17 @@ struct WriteController {
     int64_t write_budget_blocks, evaluation_start_us, evaluation_end_us;
 
     int64_t blocks_written = 0, history_count = 0, next_history_slot = 0, offers_seen = 0;
+    bool use_cost_bands;
     AdmissionCutoff global_cutoff{-INFINITY, 1, false};
     std::array<AdmissionCutoff, 64> cutoffs_by_cost_band{};
     std::vector<PricedOffer> recent_offers;
 
     // Start with the full budget and no learned cutoff.
-    WriteController(int64_t write_allowance_blocks, int64_t start_us, int64_t end_us)
+    WriteController(int64_t write_allowance_blocks, int64_t start_us, int64_t end_us, bool use_bands = true)
         : write_budget_blocks(write_allowance_blocks),
           evaluation_start_us(start_us),
           evaluation_end_us(end_us),
+          use_cost_bands(use_bands),
           recent_offers(history_capacity) {
     }
 
@@ -120,7 +122,7 @@ struct WriteController {
         double affordable_fraction = std::max(0.0, std::min(1.0, budget_share));
 
         // Recalculate stored cutoffs for subsequent decisions.
-        update_cost_band_cutoffs(priced_offers, affordable_fraction);
+        if (use_cost_bands) update_cost_band_cutoffs(priced_offers, affordable_fraction);
         global_cutoff =
             find_score_cutoff(priced_offers, affordable_fraction, total_write_cost);
     }
@@ -175,7 +177,7 @@ struct WriteController {
     AdmissionCutoff
     select_admission_cutoff(int64_t write_cost_blocks, int64_t arrival_us) const {
         AdmissionCutoff cutoff = global_cutoff;
-        if (write_cost_blocks > 0 && global_cutoff.is_ready) {
+        if (use_cost_bands && write_cost_blocks > 0 && global_cutoff.is_ready) {
             const auto &band_cutoff =
                 cutoffs_by_cost_band[write_cost_band(write_cost_blocks)];
             if (band_cutoff.is_ready) {

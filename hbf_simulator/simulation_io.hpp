@@ -38,6 +38,7 @@ struct SimulationSettings {
     std::string pre_evaluation_flags_path, evaluation_flags_path, eligible_requests_path,
         predictions_path, hbm_only_prefix_path;
     bool save_debug_log = false;
+    bool use_cost_bands = true;
 };
 
 // Read the recorded policy arguments supplied by run_simulation.py.
@@ -49,7 +50,8 @@ static SimulationSettings parse_simulation_settings(int argument_count, char **a
     );
     std::string hbm_only_prefix_path = arguments[argument_count - 1];
     argument_count -= 3;
-    for (const auto &flag : {"--half-behind", "--cost-bands", "--reuse-bonus"}) {
+    const bool use_cost_bands = argument_count >= 3 && std::string(arguments[argument_count - 2]) == "--cost-bands";
+    for (const auto &flag : {"--half-behind", use_cost_bands ? "--cost-bands" : "--global-cutoff", "--reuse-bonus"}) {
         require_condition(
             argument_count > 1 && std::string(arguments[argument_count - 1]) == flag,
             "expected recorded policy flag " + std::string(flag)
@@ -84,6 +86,7 @@ static SimulationSettings parse_simulation_settings(int argument_count, char **a
     settings.predictions_path = arguments[15];
     settings.hbm_only_prefix_path = hbm_only_prefix_path;
     settings.save_debug_log = save_debug_log;
+    settings.use_cost_bands = use_cost_bands;
     require_condition(
         settings.block_id_count > 0 && settings.block_id_count <= INT32_MAX &&
             settings.flash_capacity_blocks > 0 &&

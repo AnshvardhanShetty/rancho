@@ -1,1 +1,1 @@
-"""SSD cache admission, replay and engine integration."""
+"""SSD cache admission and trace replay."""

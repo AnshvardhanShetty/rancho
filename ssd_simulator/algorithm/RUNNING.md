@@ -4,7 +4,7 @@ Install the repo's Python requirements. The C++ tools also need a C++17 compiler
 
 ## Synthetic tests
 
-From the repo root:
+From the repository root, run
 
 ```bash
 make -C ssd_simulator recorded-support
@@ -23,9 +23,11 @@ python -m ssd_simulator.algorithm.run \
   --ssd-blocks BLOCK_COUNT --budget-blocks WRITE_ALLOWANCE
 ```
 
-The recorded run uses 81,380 GPU cache blocks. It fits each hour, replays days 4–7 with seed 17, and asks Python to refresh saved offer scores when the model changes. Each hourly folder contains the model and a `model_fit_summary.json` with its checksum. The runner then checks the write log and counts which reads SSD saved.
+The current default (`--policy all-history`) uses eight features, Poisson loss and all earlier offers for demand and ranking. For the 24× cell, use 1,953,125 SSD blocks and a four-day budget of 7,812,500 writes. The earlier comparison is available with `--policy legacy`.
 
-The manifest has:
+The legacy run uses 81,380 GPU cache blocks. It fits each hour, replays days 4–7 with seed 17, and asks Python to refresh saved offer scores when the model changes. Each hourly folder contains the model and a `model_fit_summary.json` with its checksum. The runner then checks the write log and counts which reads SSD saved.
+
+The manifest contains these fields.
 
 | Key | What it supplies |
 | --- | --- |

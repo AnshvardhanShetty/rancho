@@ -14,7 +14,7 @@ From the repo root, run `make demo` for three requests or `make demo-serving` fo
 | Start here | What to look for |
 | --- | --- |
 | [experiments](experiments/README.md) | How Python reads requests and starts the replay |
-| [model](model/README.md) | What the model learns and what it predicts |
+| [model](model/README.md) | What the model predicts and the results for all six HBF settings |
 | [rancho.cpp](rancho.cpp) | `process_request()` puts the request steps together |
 | [write_controller.hpp](write_controller.hpp) | How recent offers and remaining budget set the cutoff |
 | [cache.hpp](cache.hpp) | How a cache stores block IDs and removes the least recently used block |

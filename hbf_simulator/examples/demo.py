@@ -159,6 +159,7 @@ def run_demo():
             end_us=end_us,
             hbm_only_prefix_path=hbm_only_prefix_path,
             output_directory=work / "replay",
+            use_cost_bands=True,
         )
 
         print({name: result[name] for name in ("requests", "hbf_hits", "hbm_hits", "writes")})

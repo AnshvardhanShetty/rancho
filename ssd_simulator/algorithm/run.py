@@ -1,7 +1,7 @@
 """Run the recorded SSD experiment from prepared files
 
 Check the inputs and fit one model for each measured hour
-Start the C++ replay and update earlier offer scores as each model changes
+Start the C++ replay with a fixed write budget and the selected controller
 Check the write log and count the prefill blocks SSD saved
 """
 
@@ -15,6 +15,7 @@ import numpy as np
 from .training_data import TrainingData, resolve_and_verify_input_file
 from .model_training import fit_eviction_reuse_model, predict_reuse_for_evictions
 from .experiment_settings import SETTINGS, HOUR
+from .fixed_count_training import MODEL_SETTINGS, choose_tree_count, fit_model
 from .recomputation_counts import count_eligible_reads_saved_and_compare
 
 HERE = Path(__file__).resolve().parent
@@ -33,17 +34,27 @@ def sha256_file(path):
         return hashlib.file_digest(file, "sha256").hexdigest()
 
 
-def train_hourly_eviction_models(manifest_path, output):
+def train_hourly_eviction_models(manifest_path, output, *, all_history=False):
     """Verify supplied arrays and train all 96 hourly raw-target models."""
     training_data = TrainingData(manifest_path)
     measured_data = TrainingData(manifest_path, cold=True)
     models = output / "models"
     models.mkdir()
     predictions_path = output / "test_raw.f64"
+    if all_history:
+        tree_count, selection = choose_tree_count(training_data, MODEL_SETTINGS)
+        write_json(output / "tree_count.json", selection)
     with predictions_path.open("xb") as stream:
         for hour in range(72, 168):
             cutoff_us = hour * HOUR
-            model, record = fit_eviction_reuse_model(training_data, cutoff_us, SETTINGS)
+            if all_history:
+                model, record = fit_model(
+                    training_data, cutoff_us, MODEL_SETTINGS, tree_count
+                )
+            else:
+                model, record = fit_eviction_reuse_model(
+                    training_data, cutoff_us, SETTINGS
+                )
             if model["kind"] != "tree" or record["max_train_decision_us"] >= cutoff_us:
                 raise ValueError("Expected a fitted causal tree")
             first_eviction, stop_eviction = (
@@ -74,9 +85,16 @@ def train_hourly_eviction_models(manifest_path, output):
 
 
 def replay_with_hourly_models(
-    manifest_path, measured_data, predictions_path, output, ssd_blocks, budget
+    manifest_path,
+    measured_data,
+    predictions_path,
+    output,
+    ssd_blocks,
+    budget,
+    *,
+    all_history=False,
 ):
-    """Run the verified policy and answer its hourly requests for updated scores."""
+    """Replay the saved eviction scores, check every write, and count the reads SSD saved."""
     manifest = measured_data.manifest
     parent = Path(manifest_path).resolve().parent
     inputs = manifest["replay"]
@@ -86,11 +104,11 @@ def replay_with_hourly_models(
         if resolve_and_verify_input_file(inputs[key], parent) != Path(prefix + suffix):
             raise ValueError("Stream filenames must share one prefix")
     tokens = resolve_and_verify_input_file(inputs["tokens"], parent)
-    expected_evictions = resolve_and_verify_input_file(inputs["measured_evictions"], parent)
+    expected_evictions = resolve_and_verify_input_file(
+        inputs["measured_evictions"], parent
+    )
     if expected_evictions.stat().st_size != measured_data.eviction_count * 24:
         raise ValueError("Measured eviction stream differs from model rows")
-    cutoff_times_path = output / "cuts.i64"
-    (np.arange(72, 168, dtype="<i8") * HOUR).tofile(cutoff_times_path)
     shared_replay_arguments = [
         "--prefix",
         prefix,
@@ -109,6 +127,99 @@ def replay_with_hourly_models(
         "--stop-us",
         168 * HOUR,
     ]
+    if all_history:
+        # Keep each eviction's original score. Estimate demand and rank writes using all earlier offers.
+        command = [
+            BUILD / "all_history_replay",
+            *shared_replay_arguments,
+            "--end-us",
+            168 * HOUR,
+            "--mode",
+            "quantile",
+            "--seed",
+            17,
+            "--score-history",
+            "expanding",
+            "--out-prefix",
+            output / "native",
+            "--expected-evictions",
+            expected_evictions,
+            "--scores",
+            predictions_path,
+        ]
+        result = json.loads(subprocess.check_output(list(map(str, command)), text=True))
+    else:
+        result = replay_legacy_scores(
+            output,
+            measured_data,
+            predictions_path,
+            expected_evictions,
+            shared_replay_arguments,
+        )
+    write_json(output / "native.json", result)
+    checker_output = subprocess.check_output(
+        list(
+            map(
+                str,
+                [
+                    BUILD / "check_replay",
+                    *shared_replay_arguments,
+                    "--program-bits",
+                    output / "native.programs.bits",
+                    "--out-prefix",
+                    output / "audit",
+                ],
+            )
+        )
+    )
+    audit = json.loads(checker_output)
+    for key, value in audit.items():
+        if key != "schema" and result[key] != value:
+            raise ValueError("Independent replay mismatch: " + key)
+    if sha256_file(output / "native.rows.i64") != sha256_file(
+        output / "audit.rows.i64"
+    ):
+        raise ValueError("Per-request accounting differs")
+    write_json(output / "audit.json", audit)
+    credit_records = inputs["credit"]
+    paths = {
+        name: resolve_and_verify_input_file(record, parent)
+        for name, record in credit_records.items()
+    }
+    credit_directory = paths["offsets"].parent
+    for name, filename in [
+        ("offsets", "offsets.i64"),
+        ("bits", "credit.bits"),
+        ("ranks", "credit.rank"),
+    ]:
+        if paths[name] != credit_directory / filename:
+            raise ValueError("Credit arrays must use the documented filenames")
+    reference = resolve_and_verify_input_file(inputs["reference_rows"], parent)
+    denominator, saved, gained, lost = count_eligible_reads_saved_and_compare(
+        output / "native.rows.i64", reference, credit_directory
+    )
+    summary = dict(
+        eligible_after_hbm=denominator,
+        saved_positions=saved,
+        saved_percent=100 * saved / denominator,
+        writes=result["writes"],
+        budget=budget,
+        gained_vs_reference=gained,
+        lost_vs_reference=lost,
+    )
+    for key, expected in manifest.get("expected_result", {}).items():
+        if summary[key] != expected:
+            raise ValueError("Recorded result differs: " + key)
+    write_json(output / "RESULT.json", summary)
+    return summary
+
+
+def replay_legacy_scores(
+    output, measured_data, predictions_path, expected_evictions, shared_replay_arguments
+):
+    """Reprice earlier offers for the historical SSD comparison."""
+    cutoff_times_path = output / "cuts.i64"
+    (np.arange(72, 168, dtype="<i8") * HOUR).tofile(cutoff_times_path)
     command = [
         BUILD / "recorded_ssd_replay",
         *shared_replay_arguments,
@@ -187,60 +298,7 @@ def replay_with_hourly_models(
             process.kill()
             process.wait()
             raise
-    write_json(output / "native.json", result)
-    checker_output = subprocess.check_output(
-        list(
-            map(
-                str,
-                [
-                    BUILD / "check_replay",
-                    *shared_replay_arguments,
-                    "--program-bits",
-                    output / "native.programs.bits",
-                    "--out-prefix",
-                    output / "audit",
-                ],
-            )
-        )
-    )
-    audit = json.loads(checker_output)
-    for key, value in audit.items():
-        if key != "schema" and result[key] != value:
-            raise ValueError("Independent replay mismatch: " + key)
-    if sha256_file(output / "native.rows.i64") != sha256_file(output / "audit.rows.i64"):
-        raise ValueError("Per-request accounting differs")
-    write_json(output / "audit.json", audit)
-    credit_records = inputs["credit"]
-    paths = {
-        name: resolve_and_verify_input_file(record, parent)
-        for name, record in credit_records.items()
-    }
-    credit_directory = paths["offsets"].parent
-    for name, filename in [
-        ("offsets", "offsets.i64"),
-        ("bits", "credit.bits"),
-        ("ranks", "credit.rank"),
-    ]:
-        if paths[name] != credit_directory / filename:
-            raise ValueError("Credit arrays must use the documented filenames")
-    reference = resolve_and_verify_input_file(inputs["reference_rows"], parent)
-    denominator, saved, gained, lost = count_eligible_reads_saved_and_compare(
-        output / "native.rows.i64", reference, credit_directory
-    )
-    summary = dict(
-        eligible_after_hbm=denominator,
-        saved_positions=saved,
-        saved_percent=100 * saved / denominator,
-        writes=result["writes"],
-        budget=budget,
-        gained_vs_reference=gained,
-        lost_vs_reference=lost,
-    )
-    for key, expected in manifest.get("expected_result", {}).items():
-        if summary[key] != expected:
-            raise ValueError("Recorded result differs: " + key)
-    write_json(output / "RESULT.json", summary)
-    return summary
+    return result
 
 
 def main():
@@ -250,11 +308,19 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--ssd-blocks", type=int, required=True)
     parser.add_argument("--budget-blocks", type=int, required=True)
+    parser.add_argument(
+        "--policy",
+        choices=["all-history", "legacy"],
+        default="all-history",
+        help="Run the current Poisson predictor or reproduce the earlier SSD comparison.",
+    )
     args = parser.parse_args()
     if args.ssd_blocks <= 0 or args.budget_blocks < 0:
         parser.error("Positive capacity and nonnegative allowance required")
     args.output.mkdir(parents=True, exist_ok=False)
-    measured_data, predictions_path = train_hourly_eviction_models(args.manifest, args.output)
+    measured_data, predictions_path = train_hourly_eviction_models(
+        args.manifest, args.output, all_history=args.policy == "all-history"
+    )
     print(
         json.dumps(
             replay_with_hourly_models(
@@ -264,6 +330,7 @@ def main():
                 args.output,
                 args.ssd_blocks,
                 args.budget_blocks,
+                all_history=args.policy == "all-history",
             )
         )
     )

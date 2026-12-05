@@ -1,47 +1,40 @@
-# HBF in vLLM
+# HBF serving in vLLM
 
-This is my HBF integration with vLLM, the engine that runs the language model. RANCHO decides which KV to move out of ordinary GPU memory, called **HBM**, so the engine has more space for active requests.
+GPU memory holds both active requests and cached prefixes that a later turn might reuse. RANCHO scores the newly computed KV after prefill and copies selected pages to an emulated flash tier. Once a copy finishes and active requests release the HBM page, the engine can reuse its slot.
 
-vLLM finds the cached beginning of a prompt and computes the KV it is missing. RANCHO scores that new KV and checks the write budget. When it accepts a write, the worker copies the KV to HBF, updates its cache location and releases the original HBM space.
+## Results at 26 requests/s
 
-This prototype uses a separate region of GPU memory to stand in for HBF. Reads run at GPU-memory speed. Writes are limited to **8 GB/s**. The serving integration is under development.
+One A100-SXM4-80GB served Qwen2.5-14B-Instruct in FP16. Each policy ran the same synthetic conversations once, with 2,000 warm-up requests followed by 1,000 measured requests of 64 output tokens each. The synthetic mix was selected to exercise cache pressure. It is a single-workload comparison.
 
-## Run the demo
+| Policy | Cache hit rate | Output tokens/s | p95 time to first token (s) |
+| --- | ---: | ---: | ---: |
+| HBM only | 47.54% | 223.7 | 222.2 |
+| RANCHO | **93.22%** | **281.5** | **160.5** |
+| Calibrated Random | 86.54% | 275.3 | 168.8 |
+| Access count | 85.27% | 274.3 | 169.2 |
+| FCFA | 89.14% | 267.8 | 172.8 |
+| Fixed Random | 79.67% | 261.4 | 180.7 |
 
-Use one CUDA GPU and local Qwen3-30B-A3B-Instruct-2507 BF16 weights. The recorded
-run used vLLM 0.27.1 and PyTorch 2.13.0 with 48 layers and 16-token KV blocks.
-Install the Python dependencies in that environment with
-`pip install -r hbf_serving/requirements.txt`.
+Hit rate counts eligible pages served by either tier on the initial prefix lookup. Throughput counts generated tokens through the last completed reply. Time to first token starts when the request reaches intake, including time waiting for an earlier turn in the same conversation. The offered rate can exceed the rate the engine sustains. [All verified HBF measurements](benchmark/results.csv).
+
+## Run the benchmark
+
+Use Linux, an 80 GB A100, a C++17 compiler and a CUDA environment with vLLM 0.27.1. The recorded environment used PyTorch 2.13.0. Run these commands from the repository root with the Qwen model available to Hugging Face:
 
 ```bash
-export RANCHO_MODEL_PATH=/path/to/local/model
-python hbf_serving/run.py --arm hbm --output /path/to/new/baseline-output
-python hbf_serving/run.py --arm rancho16 --predictor /path/to/saved/predictor --output /path/to/new/rancho-output
+pip install -r hbf_serving/requirements.txt
+make serving-controller
+python hbf_serving/benchmark/run.py hbm runs/hbm --rate 26
+python hbf_serving/benchmark/run.py rancho runs/rancho --rate 26
 ```
 
-The HBF run takes the saved four-feature predictor fitted at hour 72. Its folder
-contains `model.pkl` and `model_fit_summary.json` (or `COMPLETE.json` for an older
-fit). Set `synthetic_user` in [synthetic_setup.json](synthetic_setup.json) to the
-user value the predictor expects. For a self-contained CPU example that trains
-its own predictor, run `make demo-serving`.
+Each command starts a fresh engine and writes its measurements to a new output directory. The other policy names are `calibrated`, `access`, `fcfa` and `fixed`.
 
-The demo runs 1,200 requests across eight chats at 20 requests per second. Each
-run writes hit rate, throughput, latency and flash writes to `cell/RESULT.json`.
+## Follow one request
 
-## Code
+1. [Receive it](benchmark/fixed_intake.py). Requests arrive at a fixed rate. A later turn waits until its previous turn finishes.
+2. [Look up its prefix](benchmark/direct_backend.py). vLLM reuses cached KV and computes the remaining prompt. Both setups have 960 HBM pages for active requests. With flash, at most 144 idle prefix pages stay in HBM. [Idle-prefix limit](benchmark/idle_limit.py).
+3. [Decide what to save](benchmark/rancho_admission.py). The hour-72 predictor scores the newly computed KV. The global cutoff and remaining write allowance determine admission. The warm-up can use one device-day of credit. Measured writes also need credit earned in elapsed time at one drive write per day.
+4. [Complete the write](benchmark/direct_backend_hbf.py). A separate region of device memory emulates 13,056 HBF pages. A background worker copies KV at native GPU speed and the scheduler publishes the pages after completion. Timing is specific to this emulation.
 
-| File | What it does |
-| --- | --- |
-| [run.py](run.py) | Pick a cache setup and start the demo |
-| [run_serving.py](code/run_serving.py) | Start vLLM, send requests and report results |
-| [direct_backend.py](code/direct_backend.py) | Connect the scheduler to the worker and set up the HBM-only baseline |
-| [direct_backend_hbf.py](code/direct_backend_hbf.py) | Apply the write limit and copy accepted KV to HBF |
-| [hbf_admission.py](code/hbf_admission.py) | Decide what to write using the reuse model and write budget |
-
-[synthetic_requests.py](code/synthetic_requests.py) builds the prompts and model
-inputs. [reuse_predictor.py](code/reuse_predictor.py) loads the model.
-[write_controller.py](code/write_controller.py) sets cutoffs and tracks writes.
-[tier_pool.py](code/tier_pool.py) manages page ownership, and
-[native_pages.py](code/native_pages.py) reads and copies vLLM's pages.
-[metrics.py](code/metrics.py) and [run_files.py](code/run_files.py) handle timing
-and file I/O.
+[Benchmark entry point](benchmark/run.py) · [Earlier eight-chat demo](DEMO.md) · [Trained predictors](../models/README.md)

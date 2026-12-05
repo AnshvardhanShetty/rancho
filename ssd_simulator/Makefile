@@ -27,3 +27,13 @@ $(BUILD)/session_accounting: algorithm/support/session_accounting.cpp
 
 .PHONY: recorded-support
 recorded-support: recorded $(BUILD)/label_ssd_replay $(BUILD)/session_accounting
+
+$(BUILD)/all_history_replay: algorithm/all_history_replay.cpp algorithm/all_history_cutoff.hpp
+	@mkdir -p $(BUILD)
+	$(CXX) $(CXXFLAGS) $(OPENSSL_CFLAGS) $< $(OPENSSL_LIBS) -o $@
+
+$(BUILD)/check_cutoff: algorithm/tests/check_cutoff.cpp algorithm/all_history_replay.cpp algorithm/all_history_cutoff.hpp
+	@mkdir -p $(BUILD)
+	$(CXX) $(CXXFLAGS) $(OPENSSL_CFLAGS) $< $(OPENSSL_LIBS) -o $@
+
+recorded-support: $(BUILD)/all_history_replay

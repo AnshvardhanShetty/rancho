@@ -8,18 +8,12 @@ The research is ongoing. This repository provides a limited public demo so those
 
 ## How it works
 
-Language models use GPU memory to process requests and keep the **KV cache**, which stores information already computed about earlier tokens. Later requests can reuse that KV to skip prompt processing(**prefill**). We call this the prefix-KV cache. Keeping more prefix-KV saves computation but leaves less memory for active requests.
+When a language model processes a prompt, it computes keys and values (KV) for its tokens. A later request that starts with the same tokens can reuse those values. Keeping them in GPU memory (HBM) saves work, but leaves less room for active requests.
 
-HBF (High-bandwidth flash) stacks NAND flash near the processor for high-bandwidth reads. Sandisk and SK hynix target 8–16 times HBM’s capacity at comparable read bandwidth and similar cost. 
+RANCHO uses flash to keep some of that KV. Its predictor estimates how much a write will help later requests. Its controller decides whether to make the write given the remaining daily allowance.
 
-A solid-state drive (SSD) uses NAND flash in a separate device accessed through the computer’s storage connection.
-
-Both forms of flash storage can store prefix-KV, freeing space in HBM to serve more active requests concurrently and improving TTFT and throughput, but write-allowance limits how much KV can be written to these systems. 
-
-RANCHO is an online KV admission algorithm that predicts which KV will be most valuable to preserve and decides what to write to flash under a limited endurance budget. It combines a gradient-boosted tree that predicts future KV reuse with an adaptive write controller that adjusts admission thresholds based on expected write demand and the remaining budget.
-
-- **High-bandwidth flash (HBF)** stores selected KV after prefill, freeing GPU memory for active requests.
-- **Solid-state drives (SSDs)** save selected KV as it gets evicted from memory (HBM or DRAM), so later requests can load it back instead of computing it again.
+- **High-bandwidth flash (HBF)** stacks flash memory near the processor. After a prompt is processed, RANCHO decides which newly computed KV to keep in HBF for future requests.
+- **Solid-state drive (SSD)** storage sits outside the GPU. When a block leaves GPU memory, RANCHO decides whether to save it on SSD so later requests can reuse it.
 
 ```mermaid
 flowchart LR
@@ -31,29 +25,26 @@ flowchart LR
 
 ## Results
 
-The simulator results use a private FreeInference trace with **1.49 million requests over seven days**. The trace is still private and hence not included in this repository.
+The recorded-trace simulator results use a private FreeInference trace with **1.49 million requests over seven days**. The trace is still private and hence not included in this repository.
 
-### High-bandwidth flash
+### HBF in vLLM
 
-In simulator experiments, RANCHO replaced **85% of the GPU memory used for prefix caching** while meeting a 95% cache-hit target (±1 percentage point).
+On a synthetic workload under high GPU-memory pressure, RANCHO with emulated HBF served **25.9% more output tokens per second** than HBM alone. The time by which 95% of requests received their first token fell **27.8%**.
 
-| Policy | KV-cache GPU memory replaced |
-| --- | ---: |
-| **RANCHO** | **85%** |
-| Random: save each request with 50% probability | 20% |
-| Access Count: save after three accesses | 40% |
+| At 26 offered requests/s | HBM only | HBM + HBF with RANCHO |
+| --- | ---: | ---: |
+| Cache hit rate | 47.54% | **93.22%** |
+| Throughput (output tokens/s) | 223.7 | **281.5** |
+| 95th-percentile time to first token (s) | 222.2 | **160.5** |
 
-Each GB of GPU memory removed adds 16 GB of flash, matching SKHynix & Sandisk's proposed specification. All policies have a write allowance averaging one full flash-capacity write per day.
+Both configurations used the same GPU KV pool for active requests. With HBF, we reduced the HBM available to idle prefixes by 85%. This was one run per policy on an A100 with Qwen2.5-14B-Instruct. The prototype uses GPU memory to emulate flash. [Serving code, other policies and measured rates](hbf_serving/README.md).
 
-I also integrated RANCHO into **vLLM**, an engine for serving language models. The prototype uses a separate region of GPU memory to emulate HBF and limits writes to **8 GB/s**. We test it with synthetic conversations that emulate high pressure on HBM capacity.
+### Recorded-trace simulation
 
-At a request rate of 20 req/s, with **85% less KV-cache HBM**, RANCHO achieves **6.4× throughput** at the same 95.12% cache-hit ratio. The time by which 95% of requests receive their first token (TTFT) falls **89%**. [vLLM code and setup](hbf_serving/README.md).
+- **HBF.** With a 16:1 capacity exchange and one drive write per day, RANCHO reduced KV-cache HBM by **85%** and served **96.03%** of eligible reads, pooled across three seeds. [All six HBF settings](hbf_simulator/model/README.md#recorded-hbf-results).
+- **SSD.** With 48 GB of HBM, a 1.152 TB SSD and one drive write per day, the eight-feature model and all-history controller avoided **80.22%** of eligible block recomputations left after HBM, on seed 17. [SSD simulator](ssd_simulator/README.md).
 
-### SSD
-
-SSD caching avoids **79.5% of the repeated prefill left after memory caching** within conversations in our simulator experiments, using 48 GB of memory and a 2.304 TB SSD at one drive write per day. [SSD simulator](ssd_simulator/README.md).
-
-The HBF serving engine results are tentative as it is still under development. We are also developing an SSD serving engine; its initial code is in [ssd_serving](ssd_serving/README.md).
+[Try the trained HBF and SSD predictors](models/README.md). Both include the first evaluation model and every subsequent hourly refit.
 
 ## CPU demo
 
@@ -70,7 +61,7 @@ make demo-serving
 
 The demo processes 1,200 requests across eight conversations. It prints cache-hit ratios, GPU memory savings, recomputation and flash writes. In this example, RANCHO maintains a **95.12% cache-hit ratio with 85% less KV-cache HBM**.
 
-For a three-request walkthrough, run `make demo`. [Example code](hbf_simulator/examples/README.md) · [Run with vLLM on a GPU](hbf_serving/README.md#run-the-demo).
+For a three-request walkthrough, run `make demo`. [Example code](hbf_simulator/examples/README.md) · [Run the A100 benchmark](hbf_serving/README.md#run-the-benchmark).
 
 ## AI-Propeller extension
 
@@ -85,6 +76,5 @@ On days 6–7 of a recorded workload, original RANCHO served **95.79%** of eligi
 | [hbf_simulator](hbf_simulator/README.md) | HBF cache simulation, reuse predictor and CPU examples. |
 | [ssd_simulator](ssd_simulator/README.md) | SSD cache simulation, model training and recomputation counts. |
 | [hbf_serving](hbf_serving/README.md) | HBF integration with vLLM. Under development. |
-| [ssd_serving](ssd_serving/README.md) | SSD integration with vLLM. Under development. |
 
 Run `make test-simulator` for the cache tests and `make test-demo` for the CPU example checks.

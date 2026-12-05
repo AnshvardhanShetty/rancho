@@ -139,7 +139,7 @@ def replay_one_seed(inputs, seed, output, stop_us, timeout, module=None):
     # Search stops halfway through the replay. Budget pacing still uses the full window.
     environment = {"RANCHO_REPLAY_STOP_US": str(stop_us)}
     if module is None:
-        return run_cache_simulation(*arguments, env=environment, timeout=timeout)
+        return run_cache_simulation(*arguments, env=environment, timeout=timeout, use_cost_bands=True)
     node = shutil.which("node")
     if not node:
         raise RuntimeError("Install Node.js to run the policy worker")
@@ -153,7 +153,8 @@ def replay_one_seed(inputs, seed, output, stop_us, timeout, module=None):
         environment["RANCHO_POLICY_INPUT_FD"] = str(receive_fd)
         try:
             counts = run_cache_simulation(
-                *arguments, env=environment, pass_fds=(send_fd, receive_fd), timeout=timeout
+                *arguments, env=environment, pass_fds=(send_fd, receive_fd), timeout=timeout,
+                use_cost_bands=True,
             )
             worker.stdin.close()
             if worker.wait(timeout=5):

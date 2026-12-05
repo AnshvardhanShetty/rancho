@@ -1,21 +1,12 @@
-# RANCHO for SSD
+# How SSD RANCHO works
 
-This is the SSD policy used for the recorded trace results. It estimates how much prompt computation a write can save, then decides whether to spend the write budget on it.
+RANCHO makes one decision each time a block leaves GPU memory. Keeping that block on SSD can save work if a later request needs the same prompt again.
 
-1. **Build training examples.** A block leaving GPU memory is one example. The label counts how much extra prompt input would have been readable if that block alone had been available, using a fixed reference replay.
-2. **Train at each hour.** The model uses four features from the last request: user ID, turn number, chat age and time since the previous request. It also uses four features about the block: past accesses, past evictions, time in memory and time since its last access. The fit only uses reuse observed before that hour.
-3. **Decide whether to write.** The simulator scores offers, gives extra weight to blocks evicted repeatedly and checks what the budget can afford. It can also use a limited amount of spare hourly write budget.
-4. **Count saved computation.** We count eligible reads within the same conversation that SSD serves beyond the GPU cache's readable prefix.
+1. **Collect examples.** For each eviction, record four facts about the request and four about the block. Count the extra prefix reads saving that block would have enabled. [Training data](training_data.py) · [Reuse labels](reuse_labels.py)
+2. **Learn from earlier evictions.** Choose the number of trees using the first three days. Each hour after that, fit fresh trees with the same count, using only reads observed by then. [Model training](fixed_count_training.py)
+3. **Choose writes.** Score each evicted block. Every 1,000 offers, use earlier offers to estimate future demand and find the score cutoff the remaining budget can afford. [Controller](all_history_cutoff.hpp)
+4. **Count the benefit.** Replay the requests and count eligible reads that SSD serves after GPU memory has supplied what it can. [Replay](all_history_replay.cpp) · [Recomputation counts](recomputation_counts.py)
 
-| File | Where to look |
-| --- | --- |
-| [run.py](run.py) | The steps from saved inputs to final counts |
-| [training_data.py](training_data.py) | The eight inputs and which examples are visible at each hour |
-| [model_training.py](model_training.py) | Tree fitting, validation and prediction |
-| [recorded_settings.json](recorded_settings.json) | Recorded settings whose loss override is applied in [experiment_settings.py](experiment_settings.py) |
-| [replay.cpp](replay.cpp) | Cache updates, cutoff refreshes and write decisions |
-| [reuse_labels.py](reuse_labels.py) | The count of observed gains available at each hour |
-| [recomputation_counts.py](recomputation_counts.py) | The final count of reads SSD saved |
-| [support](support) | Tools that make the reuse index and label data |
+[Run the experiment](RUNNING.md) or [try a saved model](../../models/README.md).
 
-The [verification record](SOURCE_VERIFICATION.json) documents the original reconstruction. The public copy uses clearer names and the same replay rule. See [run commands and required files](RUNNING.md).
+The earlier comparison uses a different training recipe and gives repeatedly evicted blocks a score boost. Select it with `--policy legacy`. [Earlier model](model_training.py) · [Earlier replay](replay.cpp) · [Verification record](SOURCE_VERIFICATION.json)

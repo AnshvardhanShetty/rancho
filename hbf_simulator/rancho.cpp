@@ -456,7 +456,8 @@ public:
           controller(
               settings.write_budget_blocks,
               settings.evaluation_start_us,
-              settings.evaluation_end_us
+              settings.evaluation_end_us,
+              settings.use_cost_bands
           ),
           output(settings, trace_inputs.arrival_times_us.size()),
           last_session_by_block(size_t(settings.block_id_count), -1),
@@ -563,6 +564,7 @@ int main(int argument_count, char **arguments) {
         SimulationSettings settings = parse_simulation_settings(argument_count, arguments);
         TraceInputs trace_inputs(settings);
         Simulator(settings, trace_inputs).replay_requests();
+        return 0;
     } catch (const std::exception &error) {
         std::cerr << error.what() << '\n';
         return 1;

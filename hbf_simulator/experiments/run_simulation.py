@@ -40,6 +40,8 @@ def run_cache_simulation(
     end_us,
     hbm_only_prefix_path,
     output_directory,
+    *,
+    use_cost_bands=False,
     **process_options,
 ):
     """Run one seed with its saved predictions and read the simulator’s counters."""
@@ -62,7 +64,7 @@ def run_cache_simulation(
         eligible_requests_path,
         predictions_path,
         "--reuse-bonus",
-        "--cost-bands",
+        "--cost-bands" if use_cost_bands else "--global-cutoff",
         "--half-behind",
         "--shadow",
         "shadow-linear",

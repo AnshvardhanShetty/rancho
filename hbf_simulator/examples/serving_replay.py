@@ -172,6 +172,7 @@ def fit_suffix_reuse_predictor(setup, data, folder, hbm_pages, hbf_pages):
         SYNTHETIC_TRAINING_CUTOFF_US,
         shadow,
         output,
+        use_cost_bands=True,
     )
     observed = np.fromfile(output / "rows.i64", dtype="<i8").reshape(-1, 10)
     if len(observed) != training_request_count:
@@ -274,6 +275,7 @@ def replay_hbf_configuration(setup, data, folder, hbm_pages, ratio):
         data["end"],
         shadow,
         replay_output,
+        use_cost_bands=True,
     )
     rows = np.fromfile(replay_output / "rows.i64", dtype="<i8").reshape(-1, 10)
     rows = rows[data["history_count"] + setup["groups"] :]

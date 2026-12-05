@@ -13,3 +13,4 @@ __pycache__/
 *.i64
 *.u64
 *.u8
+/hbf_serving/benchmark/controller.so

@@ -120,7 +120,8 @@ class TrainingData:
         stop_sample = max(
             first_sample, int(np.searchsorted(self.sample_times, cutoff, side="left"))
         )
-        first_sample = max(first_sample, stop_sample - config["sample_cap"])
+        if config["sample_cap"] is not None:
+            first_sample = max(first_sample, stop_sample - config["sample_cap"])
         eviction_ids = np.asarray(
             self.sampled_eviction_ids[first_sample:stop_sample], dtype=np.int64
         )
